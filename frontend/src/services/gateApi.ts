@@ -1,0 +1,32 @@
+import axios from 'axios'
+
+const api = axios.create({
+  baseURL: import.meta.env.VITE_API_URL
+})
+
+export interface RuleResult {
+  passed: boolean
+  message: string
+}
+
+export interface GateResponse {
+  status: 'LOCKED' | 'READY' | 'OPEN'
+  direction: 'LONG' | 'SHORT' | null
+  rules: {
+    trend: RuleResult
+    rsi: RuleResult
+    macd: RuleResult
+    resistance: RuleResult
+    breakout: RuleResult
+  }
+  resistance: number | null
+  support: number | null
+  entryPrice: number | null
+  stopLoss: number | null
+  target: number | null
+}
+
+export const fetchGateStatus = async (): Promise<GateResponse> => {
+  const response = await api.get('/api/gate')
+  return response.data
+}

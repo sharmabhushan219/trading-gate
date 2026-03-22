@@ -2,6 +2,8 @@ import Hapi from '@hapi/hapi';
 import angelService from './services/angel/angel.service.js';
 import { evaluateGate } from './services/rules/rules.engine.js';
 import orderService from './services/angel/order.service.js';
+import { calculateEMA } from './services/indicators/macd.service.js';
+import { calculateMACD, calculateRSI } from './services/indicators/rsi.service.js';
 
 const hapiServer = Hapi.server({
     port: process.env.PORT ?? 3001,
@@ -71,6 +73,55 @@ hapiServer.route({
     }
 });
 
+hapiServer.route({
+  method: 'GET',
+  path: '/api/chart',
+  handler: async () => {
+    const now = new Date();
+    const from = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+    const formatDate = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+
+    const candles = await angelService.getCandles(
+      formatDate(from),
+      formatDate(now)
+    );
+
+    const closes = candles.map(c => c.close);
+
+    // Calculate indicators
+    const ema20 = calculateEMA(closes, 20);
+    const rsi = calculateRSI(closes);
+    const { macdLine, signalLine } = calculateMACD(closes);
+
+    // Align all arrays to same length as candles
+    const offset = candles.length - ema20.length;
+
+    return {
+      candles,
+      indicators: {
+        ema20: ema20.map((v, i) => ({
+          timestamp: candles[i + offset].timestamp,
+          value: v
+        })),
+        rsi: rsi.map((v, i) => ({
+          timestamp: candles[i + (candles.length - rsi.length)].timestamp,
+          value: v
+        })),
+        macd: macdLine.map((v, i) => ({
+          timestamp: candles[i + (candles.length - macdLine.length)].timestamp,
+          value: v,
+          signal: signalLine[i] ?? null
+        }))
+      },
+      levels: {
+        resistance: Math.max(...candles.slice(-22, -2).map(c => c.high)),
+        support: Math.min(...candles.slice(-22, -2).map(c => c.low))
+      }
+    };
+  }
+});
 export async function startServer() {
     await angelService.login();
     console.log('✅ AngelOne connected');

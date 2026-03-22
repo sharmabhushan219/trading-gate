@@ -1,3 +1,5 @@
+import { calculateEMA } from "./macd.service.js";
+
 export function calculateRSI(closes: number[], period: number = 14): number[] {
   const rsi: number[] = [];
 
@@ -44,4 +46,17 @@ export function getRSISignal(closes: number[]): 'LONG' | 'SHORT' | 'NEUTRAL' {
   if (previous > 50 && current <= 50) return 'SHORT';
 
   return 'NEUTRAL';
+}
+
+export function calculateMACD(closes: number[]): {
+  macdLine: number[];
+  signalLine: number[];
+} {
+  const ema12 = calculateEMA(closes, 12);
+  const ema26 = calculateEMA(closes, 26);
+  const diff = ema12.length - ema26.length;
+  const alignedEma12 = ema12.slice(diff);
+  const macdLine = alignedEma12.map((v, i) => v - ema26[i]);
+  const signalLine = calculateEMA(macdLine, 9);
+  return { macdLine, signalLine };
 }

@@ -1,1 +1,3 @@
-/home/b/Desktop/Projects/trade-gate/backend/.env
+backend/.env
+backend/node_modules
+dist

@@ -1,4 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
+import BarChartIcon from '@mui/icons-material/BarChart'
+import { useNavigate } from 'react-router-dom'
 import { fetchGateStatus } from '../../services/gateApi'
 import type { GateResponse } from '../../services/gateApi'
 import { useState } from 'react'
@@ -121,7 +123,8 @@ const TradeSetup = ({ data }: { data: GateResponse }) => {
 const TradingGate = () => {
     const [confirmOpen, setConfirmOpen] = useState(false)
     const [isPlacing, setIsPlacing] = useState(false)
-    const [tradeResult, setTradeResult] = useState<any>(null)
+    const [tradeResult, setTradeResult] = useState<any>(null);
+    const navigate = useNavigate();
 
     const { data, isLoading, error, dataUpdatedAt } = useQuery({
         queryKey: ['gate'],
@@ -184,6 +187,15 @@ const TradingGate = () => {
                     <Typography variant="h5" fontWeight={700} sx={{ letterSpacing: 2, color: 'text.secondary', mb: 0.5 }}>
                         NIFTY 50
                     </Typography>
+                    <Button
+                        startIcon={<BarChartIcon />}
+                        onClick={() => navigate('/chart')}
+                        variant="outlined"
+                        size="small"
+                        sx={{ mb: 2 }}
+                    >
+                        View Chart
+                    </Button>
                     <Typography variant="caption" sx={{ color: 'text.secondary', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.5 }}>
                         <AccessTimeIcon sx={{ fontSize: 12 }} />
                         Last updated: {lastUpdated}
@@ -276,65 +288,61 @@ const TradingGate = () => {
 
                 {/* Trade Setup (only shows when OPEN) */}
                 <TradeSetup data={data} />
+                {data.status === 'OPEN' && (
+                    <>
+                        <Button
+                            fullWidth
+                            variant="contained"
+                            size="large"
+                            sx={{
+                                mt: 3,
+                                py: 2,
+                                bgcolor: data.direction === 'LONG' ? '#26a69a' : '#ef5350',
+                                fontSize: '1.1rem',
+                                fontWeight: 700,
+                            }}
+                            onClick={() => setConfirmOpen(true)}
+                        >
+                            {data.direction === 'LONG' ? '📈 BUY CE' : '📉 BUY PE'}
+                        </Button>
+
+                        {/* Confirm Dialog */}
+                        <Dialog open={confirmOpen} onClose={() => setConfirmOpen(false)}>
+                            <DialogTitle>Confirm Trade</DialogTitle>
+                            <DialogContent>
+                                <Typography>Direction: <strong>{data.direction}</strong></Typography>
+                                <Typography>Entry: <strong>₹{data.entryPrice?.toFixed(2)}</strong></Typography>
+                                <Typography>Stop Loss: <strong>₹{data.stopLoss?.toFixed(2)}</strong></Typography>
+                                <Typography>Target: <strong>₹{data.target?.toFixed(2)}</strong></Typography>
+                                <Typography color="error" sx={{ mt: 2 }}>
+                                    ⚠️ This will place a REAL order with REAL money!
+                                </Typography>
+                            </DialogContent>
+                            <DialogActions>
+                                <Button onClick={() => setConfirmOpen(false)}>Cancel</Button>
+                                <Button
+                                    variant="contained"
+                                    color={data.direction === 'LONG' ? 'success' : 'error'}
+                                    onClick={handleTrade}
+                                    disabled={isPlacing}
+                                >
+                                    {isPlacing ? 'Placing...' : 'Confirm Trade'}
+                                </Button>
+                            </DialogActions>
+                        </Dialog>
+
+                        {/* Result */}
+                        {tradeResult && (
+                            <Alert severity={tradeResult.success ? 'success' : 'error'} sx={{ mt: 2 }}>
+                                {tradeResult.success
+                                    ? `✅ Order placed! ID: ${tradeResult.order.orderId}`
+                                    : tradeResult.message}
+                            </Alert>
+                        )}
+                    </>
+                )}
 
             </Container>
-            {data.status === 'OPEN' && (
-                <>
-                    <Button
-                        fullWidth
-                        variant="contained"
-                        size="large"
-                        sx={{
-                            mt: 3,
-                            py: 2,
-                            bgcolor: data.direction === 'LONG' ? '#26a69a' : '#ef5350',
-                            fontSize: '1.1rem',
-                            fontWeight: 700,
-                        }}
-                        onClick={() => setConfirmOpen(true)}
-                    >
-                        {data.direction === 'LONG' ? '📈 BUY CE' : '📉 BUY PE'}
-                    </Button>
-
-                    {/* Confirm Dialog */}
-                    <Dialog open={confirmOpen} onClose={() => setConfirmOpen(false)}>
-                        <DialogTitle>Confirm Trade</DialogTitle>
-                        <DialogContent>
-                            <Typography>Direction: <strong>{data.direction}</strong></Typography>
-                            <Typography>Entry: <strong>₹{data.entryPrice?.toFixed(2)}</strong></Typography>
-                            <Typography>Stop Loss: <strong>₹{data.stopLoss?.toFixed(2)}</strong></Typography>
-                            <Typography>Target: <strong>₹{data.target?.toFixed(2)}</strong></Typography>
-                            <Typography color="error" sx={{ mt: 2 }}>
-                                ⚠️ This will place a REAL order with REAL money!
-                            </Typography>
-                        </DialogContent>
-                        <DialogActions>
-                            <Button onClick={() => setConfirmOpen(false)}>Cancel</Button>
-                            <Button
-                                variant="contained"
-                                color={data.direction === 'LONG' ? 'success' : 'error'}
-                                onClick={handleTrade}
-                                disabled={isPlacing}
-                            >
-                                {isPlacing ? 'Placing...' : 'Confirm Trade'}
-                            </Button>
-                        </DialogActions>
-                    </Dialog>
-
-                    {/* Result */}
-                    {tradeResult && (
-                        <Alert severity={tradeResult.success ? 'success' : 'error'} sx={{ mt: 2 }}>
-                            {tradeResult.success
-                                ? `✅ Order placed! ID: ${tradeResult.order.orderId}`
-                                : tradeResult.message}
-                        </Alert>
-                    )}
-                </>
-            )}
-
-            ⚠️ Important: Since gate is currently LOCKED (market closed/weekend), you won't see the button until Monday when all 5 rules are green. That's the whole point! 🛡️
-
-            Make these changes and tell me if it compiles! 💪
         </Box>
     )
 }

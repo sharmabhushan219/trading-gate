@@ -1,6 +1,8 @@
 import { ThemeProvider, createTheme, CssBaseline } from '@mui/material'
+import { Routes, Route } from 'react-router-dom'
 import { useState, useMemo } from 'react'
 import TradingGate from './components/Gate/TradingGate'
+import ChartPage from './pages/ChartPage'
 // import TradingGate from './components/Gate/TradingGate'
 
 const App = () => {
@@ -19,7 +21,10 @@ const App = () => {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <TradingGate />
+      <Routes>
+        <Route path="/" element={<TradingGate />} />
+        <Route path="/chart" element={<ChartPage />} />
+      </Routes>
     </ThemeProvider>
   )
 }

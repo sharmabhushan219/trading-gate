@@ -74,7 +74,6 @@ const RuleRow = ({ label, result }: { label: string; result: { passed: boolean; 
 // Trade setup card
 const TradeSetup = ({ data }: { data: GateResponse }) => {
   if (data.status !== 'OPEN' || !data.entryPrice) return null
-  const isLong = data.direction === 'LONG'
   const risk = data.entryPrice - (data.stopLoss ?? 0)
   const reward = (data.target ?? 0) - data.entryPrice
 

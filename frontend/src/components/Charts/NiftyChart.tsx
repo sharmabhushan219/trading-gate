@@ -174,8 +174,8 @@ const NiftyChart: React.FC<NiftyChartProps> = ({ candles, ema20, rsi, macd, resi
             price: resistance,
             color: '#ef5350',
             lineWidth: 1,
-            lineStyle: 2, // dashed
-            title: 'Resistance',
+            lineStyle: 0, // dashed
+            // title: 'Resistance',
         })
 
         // Add support line
@@ -183,8 +183,8 @@ const NiftyChart: React.FC<NiftyChartProps> = ({ candles, ema20, rsi, macd, resi
             price: support,
             color: '#26a69a',
             lineWidth: 1,
-            lineStyle: 2, // dashed 
-            title: 'Support',
+            lineStyle: 0, // dashed 
+            // title: 'Support',
         })
 
         // RSI data

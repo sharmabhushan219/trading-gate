@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { fetchGateStatus } from '../../services/gateApi'
 import type { GateResponse } from '../../services/gateApi'
+import { useState } from 'react'
+import { Button, Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material'
 import {
-  Box, Container, Typography, Paper, Grid, Chip,
-  CircularProgress, Alert, Divider, LinearProgress
+    Box, Container, Typography, Paper, Grid, Chip,
+    CircularProgress, Alert, Divider, LinearProgress
 } from '@mui/material'
 import TrendingUpIcon from '@mui/icons-material/TrendingUp'
 import TrendingDownIcon from '@mui/icons-material/TrendingDown'
@@ -13,246 +15,328 @@ import AccessTimeIcon from '@mui/icons-material/AccessTime'
 
 // Gate color config
 const gateConfig = {
-  LOCKED: {
-    color: '#ef5350',
-    bg: 'rgba(239,83,80,0.08)',
-    border: 'rgba(239,83,80,0.3)',
-    label: '🔴 LOCKED',
-    message: 'Conditions not met — do not trade',
-  },
-  READY: {
-    color: '#ff9800',
-    bg: 'rgba(255,152,0,0.08)',
-    border: 'rgba(255,152,0,0.3)',
-    label: '🟡 READY',
-    message: 'Setup forming — get ready',
-  },
-  OPEN: {
-    color: '#26a69a',
-    bg: 'rgba(38,166,154,0.08)',
-    border: 'rgba(38,166,154,0.3)',
-    label: '🟢 OPEN',
-    message: 'All conditions met — trade window is open!',
-  },
+    LOCKED: {
+        color: '#ef5350',
+        bg: 'rgba(239,83,80,0.08)',
+        border: 'rgba(239,83,80,0.3)',
+        label: '🔴 LOCKED',
+        message: 'Conditions not met — do not trade',
+    },
+    READY: {
+        color: '#ff9800',
+        bg: 'rgba(255,152,0,0.08)',
+        border: 'rgba(255,152,0,0.3)',
+        label: '🟡 READY',
+        message: 'Setup forming — get ready',
+    },
+    OPEN: {
+        color: '#26a69a',
+        bg: 'rgba(38,166,154,0.08)',
+        border: 'rgba(38,166,154,0.3)',
+        label: '🟢 OPEN',
+        message: 'All conditions met — trade window is open!',
+    },
 }
 
 // Single rule row
 const RuleRow = ({ label, result }: { label: string; result: { passed: boolean; message: string } }) => (
-  <Box sx={{
-    display: 'flex',
-    alignItems: 'center',
-    gap: 1.5,
-    py: 1.5,
-    borderBottom: '1px solid rgba(255,255,255,0.06)',
-  }}>
-    {result.passed
-      ? <CheckCircleIcon sx={{ color: '#26a69a', fontSize: 20 }} />
-      : <CancelIcon sx={{ color: '#ef5350', fontSize: 20 }} />
-    }
-    <Box sx={{ flex: 1 }}>
-      <Typography variant="body2" sx={{ fontWeight: 500, textTransform: 'capitalize' }}>
-        {label}
-      </Typography>
-      <Typography variant="caption" color="text.secondary">
-        {result.message}
-      </Typography>
+    <Box sx={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 1.5,
+        py: 1.5,
+        borderBottom: '1px solid rgba(255,255,255,0.06)',
+    }}>
+        {result.passed
+            ? <CheckCircleIcon sx={{ color: '#26a69a', fontSize: 20 }} />
+            : <CancelIcon sx={{ color: '#ef5350', fontSize: 20 }} />
+        }
+        <Box sx={{ flex: 1 }}>
+            <Typography variant="body2" sx={{ fontWeight: 500, textTransform: 'capitalize' }}>
+                {label}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+                {result.message}
+            </Typography>
+        </Box>
+        <Chip
+            label={result.passed ? 'PASS' : 'FAIL'}
+            size="small"
+            sx={{
+                bgcolor: result.passed ? 'rgba(38,166,154,0.15)' : 'rgba(239,83,80,0.15)',
+                color: result.passed ? '#26a69a' : '#ef5350',
+                fontWeight: 700,
+                fontSize: '0.65rem',
+                border: `1px solid ${result.passed ? 'rgba(38,166,154,0.3)' : 'rgba(239,83,80,0.3)'}`,
+            }}
+        />
     </Box>
-    <Chip
-      label={result.passed ? 'PASS' : 'FAIL'}
-      size="small"
-      sx={{
-        bgcolor: result.passed ? 'rgba(38,166,154,0.15)' : 'rgba(239,83,80,0.15)',
-        color: result.passed ? '#26a69a' : '#ef5350',
-        fontWeight: 700,
-        fontSize: '0.65rem',
-        border: `1px solid ${result.passed ? 'rgba(38,166,154,0.3)' : 'rgba(239,83,80,0.3)'}`,
-      }}
-    />
-  </Box>
 )
 
 // Trade setup card
 const TradeSetup = ({ data }: { data: GateResponse }) => {
-  if (data.status !== 'OPEN' || !data.entryPrice) return null
-  const risk = data.entryPrice - (data.stopLoss ?? 0)
-  const reward = (data.target ?? 0) - data.entryPrice
+    if (data.status !== 'OPEN' || !data.entryPrice) return null
+    const risk = data.entryPrice - (data.stopLoss ?? 0)
+    const reward = (data.target ?? 0) - data.entryPrice
 
-  return (
-    <Paper sx={{
-      p: 3,
-      mt: 3,
-      border: '1px solid rgba(38,166,154,0.3)',
-      bgcolor: 'rgba(38,166,154,0.05)',
-    }}>
-      <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2, color: '#26a69a' }}>
-        💰 Trade Setup
-      </Typography>
-      <Grid container spacing={2}>
-        {[
-          { label: 'Entry', value: `₹${data.entryPrice?.toFixed(2)}`, color: '#fff' },
-          { label: 'Stop Loss', value: `₹${data.stopLoss?.toFixed(2)}`, color: '#ef5350' },
-          { label: 'Target', value: `₹${data.target?.toFixed(2)}`, color: '#26a69a' },
-          { label: 'Risk:Reward', value: `1 : ${(reward / risk).toFixed(1)}`, color: '#ff9800' },
-        ].map(item => (
-          <Grid size={{ xs: 6, sm: 3 }} key={item.label}>
-            <Box sx={{
-              p: 1.5,
-              borderRadius: 1,
-              bgcolor: 'rgba(255,255,255,0.04)',
-              border: '1px solid rgba(255,255,255,0.08)',
-              textAlign: 'center',
-            }}>
-              <Typography variant="caption" color="text.secondary" display="block">
-                {item.label}
-              </Typography>
-              <Typography variant="body1" fontWeight={700} sx={{ color: item.color, mt: 0.5 }}>
-                {item.value}
-              </Typography>
-            </Box>
-          </Grid>
-        ))}
-      </Grid>
-    </Paper>
-  )
+    return (
+        <Paper sx={{
+            p: 3,
+            mt: 3,
+            border: '1px solid rgba(38,166,154,0.3)',
+            bgcolor: 'rgba(38,166,154,0.05)',
+        }}>
+            <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2, color: '#26a69a' }}>
+                💰 Trade Setup
+            </Typography>
+            <Grid container spacing={2}>
+                {[
+                    { label: 'Entry', value: `₹${data.entryPrice?.toFixed(2)}`, color: '#fff' },
+                    { label: 'Stop Loss', value: `₹${data.stopLoss?.toFixed(2)}`, color: '#ef5350' },
+                    { label: 'Target', value: `₹${data.target?.toFixed(2)}`, color: '#26a69a' },
+                    { label: 'Risk:Reward', value: `1 : ${(reward / risk).toFixed(1)}`, color: '#ff9800' },
+                ].map(item => (
+                    <Grid size={{ xs: 6, sm: 3 }} key={item.label}>
+                        <Box sx={{
+                            p: 1.5,
+                            borderRadius: 1,
+                            bgcolor: 'rgba(255,255,255,0.04)',
+                            border: '1px solid rgba(255,255,255,0.08)',
+                            textAlign: 'center',
+                        }}>
+                            <Typography variant="caption" color="text.secondary" display="block">
+                                {item.label}
+                            </Typography>
+                            <Typography variant="body1" fontWeight={700} sx={{ color: item.color, mt: 0.5 }}>
+                                {item.value}
+                            </Typography>
+                        </Box>
+                    </Grid>
+                ))}
+            </Grid>
+        </Paper>
+    )
 }
 
 const TradingGate = () => {
-  const { data, isLoading, error, dataUpdatedAt } = useQuery({
-    queryKey: ['gate'],
-    queryFn: fetchGateStatus,
-  })
+    const [confirmOpen, setConfirmOpen] = useState(false)
+    const [isPlacing, setIsPlacing] = useState(false)
+    const [tradeResult, setTradeResult] = useState<any>(null)
 
-  if (isLoading) return (
-    <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
-      <Box sx={{ textAlign: 'center' }}>
-        <CircularProgress sx={{ color: '#26a69a', mb: 2 }} />
-        <Typography color="text.secondary">Analysing market conditions...</Typography>
-      </Box>
-    </Box>
-  )
+    const { data, isLoading, error, dataUpdatedAt } = useQuery({
+        queryKey: ['gate'],
+        queryFn: fetchGateStatus,
+    })
 
-  if (error) return (
-    <Container maxWidth="sm" sx={{ mt: 8 }}>
-      <Alert severity="error">Failed to fetch gate status. Is the backend running?</Alert>
-    </Container>
-  )
-
-  if (!data) return null
-
-  const config = gateConfig[data.status]
-  const rulesPassedCount = Object.values(data.rules).filter(r => r.passed).length
-  const totalRules = Object.values(data.rules).length
-  const lastUpdated = new Date(dataUpdatedAt).toLocaleTimeString('en-IN')
-
-  return (
-    <Box sx={{
-      minHeight: '100vh',
-      bgcolor: '#0a0a0a',
-      py: 4,
-    }}>
-      <Container maxWidth="sm">
-
-        {/* Header */}
-        <Box sx={{ mb: 4, textAlign: 'center' }}>
-          <Typography variant="h5" fontWeight={700} sx={{ letterSpacing: 2, color: 'text.secondary', mb: 0.5 }}>
-            NIFTY 50
-          </Typography>
-          <Typography variant="caption" sx={{ color: 'text.secondary', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.5 }}>
-            <AccessTimeIcon sx={{ fontSize: 12 }} />
-            Last updated: {lastUpdated}
-          </Typography>
+    if (isLoading) return (
+        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
+            <Box sx={{ textAlign: 'center' }}>
+                <CircularProgress sx={{ color: '#26a69a', mb: 2 }} />
+                <Typography color="text.secondary">Analysing market conditions...</Typography>
+            </Box>
         </Box>
+    )
 
-        {/* Main Gate Status Card */}
-        <Paper sx={{
-          p: 4,
-          textAlign: 'center',
-          border: `1px solid ${config.border}`,
-          bgcolor: config.bg,
-          mb: 3,
+    if (error) return (
+        <Container maxWidth="sm" sx={{ mt: 8 }}>
+            <Alert severity="error">Failed to fetch gate status. Is the backend running?</Alert>
+        </Container>
+    )
+
+    if (!data) return null
+
+    const config = gateConfig[data.status]
+    const rulesPassedCount = Object.values(data.rules).filter(r => r.passed).length
+    const totalRules = Object.values(data.rules).length
+    const lastUpdated = new Date(dataUpdatedAt).toLocaleTimeString('en-IN')
+
+    const handleTrade = async () => {
+        setIsPlacing(true)
+        try {
+            const response = await fetch('http://localhost:3001/api/trade', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    direction: data.direction,
+                    currentPrice: data.entryPrice
+                })
+            })
+            const result = await response.json()
+            setTradeResult(result)
+        } catch (err) {
+            console.error('Trade failed:', err)
+        } finally {
+            setIsPlacing(false)
+            setConfirmOpen(false)
+        }
+    }
+
+    return (
+        <Box sx={{
+            minHeight: '100vh',
+            bgcolor: '#0a0a0a',
+            py: 4,
         }}>
-          <Typography variant="h3" fontWeight={800} sx={{ color: config.color, mb: 1, letterSpacing: 1 }}>
-            {config.label}
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            {config.message}
-          </Typography>
+            <Container maxWidth="sm">
 
-          {/* Direction badge */}
-          {data.direction && (
-            <Chip
-              icon={data.direction === 'LONG' ? <TrendingUpIcon /> : <TrendingDownIcon />}
-              label={data.direction}
-              sx={{
-                bgcolor: data.direction === 'LONG' ? 'rgba(38,166,154,0.2)' : 'rgba(239,83,80,0.2)',
-                color: data.direction === 'LONG' ? '#26a69a' : '#ef5350',
-                fontWeight: 700,
-                border: `1px solid ${data.direction === 'LONG' ? 'rgba(38,166,154,0.4)' : 'rgba(239,83,80,0.4)'}`,
-                mt: 1,
-              }}
-            />
-          )}
+                {/* Header */}
+                <Box sx={{ mb: 4, textAlign: 'center' }}>
+                    <Typography variant="h5" fontWeight={700} sx={{ letterSpacing: 2, color: 'text.secondary', mb: 0.5 }}>
+                        NIFTY 50
+                    </Typography>
+                    <Typography variant="caption" sx={{ color: 'text.secondary', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.5 }}>
+                        <AccessTimeIcon sx={{ fontSize: 12 }} />
+                        Last updated: {lastUpdated}
+                    </Typography>
+                </Box>
 
-          {/* Progress bar */}
-          <Box sx={{ mt: 3 }}>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
-              <Typography variant="caption" color="text.secondary">Conditions met</Typography>
-              <Typography variant="caption" color="text.secondary">{rulesPassedCount}/{totalRules}</Typography>
-            </Box>
-            <LinearProgress
-              variant="determinate"
-              value={(rulesPassedCount / totalRules) * 100}
-              sx={{
-                height: 6,
-                borderRadius: 3,
-                bgcolor: 'rgba(255,255,255,0.08)',
-                '& .MuiLinearProgress-bar': {
-                  bgcolor: config.color,
-                  borderRadius: 3,
-                }
-              }}
-            />
-          </Box>
-        </Paper>
+                {/* Main Gate Status Card */}
+                <Paper sx={{
+                    p: 4,
+                    textAlign: 'center',
+                    border: `1px solid ${config.border}`,
+                    bgcolor: config.bg,
+                    mb: 3,
+                }}>
+                    <Typography variant="h3" fontWeight={800} sx={{ color: config.color, mb: 1, letterSpacing: 1 }}>
+                        {config.label}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                        {config.message}
+                    </Typography>
 
-        {/* Rules Checklist */}
-        <Paper sx={{ p: 3, mb: 3 }}>
-          <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 1 }}>
-            📋 Rules Checklist
-          </Typography>
-          <Divider sx={{ mb: 1 }} />
-          {Object.entries(data.rules).map(([key, rule]) => (
-            <RuleRow key={key} label={key} result={rule} />
-          ))}
-        </Paper>
+                    {/* Direction badge */}
+                    {data.direction && (
+                        <Chip
+                            icon={data.direction === 'LONG' ? <TrendingUpIcon /> : <TrendingDownIcon />}
+                            label={data.direction}
+                            sx={{
+                                bgcolor: data.direction === 'LONG' ? 'rgba(38,166,154,0.2)' : 'rgba(239,83,80,0.2)',
+                                color: data.direction === 'LONG' ? '#26a69a' : '#ef5350',
+                                fontWeight: 700,
+                                border: `1px solid ${data.direction === 'LONG' ? 'rgba(38,166,154,0.4)' : 'rgba(239,83,80,0.4)'}`,
+                                mt: 1,
+                            }}
+                        />
+                    )}
 
-        {/* Levels */}
-        <Paper sx={{ p: 3 }}>
-          <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2 }}>
-            📊 Key Levels
-          </Typography>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-            <Box sx={{ textAlign: 'center' }}>
-              <Typography variant="caption" color="text.secondary" display="block">Resistance</Typography>
-              <Typography variant="body1" fontWeight={700} sx={{ color: '#ef5350' }}>
-                ₹{data.resistance?.toFixed(2) ?? 'N/A'}
-              </Typography>
-            </Box>
-            <Box sx={{ textAlign: 'center' }}>
-              <Typography variant="caption" color="text.secondary" display="block">Support</Typography>
-              <Typography variant="body1" fontWeight={700} sx={{ color: '#26a69a' }}>
-                ₹{data.support?.toFixed(2) ?? 'N/A'}
-              </Typography>
-            </Box>
-          </Box>
-        </Paper>
+                    {/* Progress bar */}
+                    <Box sx={{ mt: 3 }}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
+                            <Typography variant="caption" color="text.secondary">Conditions met</Typography>
+                            <Typography variant="caption" color="text.secondary">{rulesPassedCount}/{totalRules}</Typography>
+                        </Box>
+                        <LinearProgress
+                            variant="determinate"
+                            value={(rulesPassedCount / totalRules) * 100}
+                            sx={{
+                                height: 6,
+                                borderRadius: 3,
+                                bgcolor: 'rgba(255,255,255,0.08)',
+                                '& .MuiLinearProgress-bar': {
+                                    bgcolor: config.color,
+                                    borderRadius: 3,
+                                }
+                            }}
+                        />
+                    </Box>
+                </Paper>
 
-        {/* Trade Setup (only shows when OPEN) */}
-        <TradeSetup data={data} />
+                {/* Rules Checklist */}
+                <Paper sx={{ p: 3, mb: 3 }}>
+                    <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 1 }}>
+                        📋 Rules Checklist
+                    </Typography>
+                    <Divider sx={{ mb: 1 }} />
+                    {Object.entries(data.rules).map(([key, rule]) => (
+                        <RuleRow key={key} label={key} result={rule} />
+                    ))}
+                </Paper>
 
-      </Container>
-    </Box>
-  )
+                {/* Levels */}
+                <Paper sx={{ p: 3 }}>
+                    <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2 }}>
+                        📊 Key Levels
+                    </Typography>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <Box sx={{ textAlign: 'center' }}>
+                            <Typography variant="caption" color="text.secondary" display="block">Resistance</Typography>
+                            <Typography variant="body1" fontWeight={700} sx={{ color: '#ef5350' }}>
+                                ₹{data.resistance?.toFixed(2) ?? 'N/A'}
+                            </Typography>
+                        </Box>
+                        <Box sx={{ textAlign: 'center' }}>
+                            <Typography variant="caption" color="text.secondary" display="block">Support</Typography>
+                            <Typography variant="body1" fontWeight={700} sx={{ color: '#26a69a' }}>
+                                ₹{data.support?.toFixed(2) ?? 'N/A'}
+                            </Typography>
+                        </Box>
+                    </Box>
+                </Paper>
+
+                {/* Trade Setup (only shows when OPEN) */}
+                <TradeSetup data={data} />
+
+            </Container>
+            {data.status === 'OPEN' && (
+                <>
+                    <Button
+                        fullWidth
+                        variant="contained"
+                        size="large"
+                        sx={{
+                            mt: 3,
+                            py: 2,
+                            bgcolor: data.direction === 'LONG' ? '#26a69a' : '#ef5350',
+                            fontSize: '1.1rem',
+                            fontWeight: 700,
+                        }}
+                        onClick={() => setConfirmOpen(true)}
+                    >
+                        {data.direction === 'LONG' ? '📈 BUY CE' : '📉 BUY PE'}
+                    </Button>
+
+                    {/* Confirm Dialog */}
+                    <Dialog open={confirmOpen} onClose={() => setConfirmOpen(false)}>
+                        <DialogTitle>Confirm Trade</DialogTitle>
+                        <DialogContent>
+                            <Typography>Direction: <strong>{data.direction}</strong></Typography>
+                            <Typography>Entry: <strong>₹{data.entryPrice?.toFixed(2)}</strong></Typography>
+                            <Typography>Stop Loss: <strong>₹{data.stopLoss?.toFixed(2)}</strong></Typography>
+                            <Typography>Target: <strong>₹{data.target?.toFixed(2)}</strong></Typography>
+                            <Typography color="error" sx={{ mt: 2 }}>
+                                ⚠️ This will place a REAL order with REAL money!
+                            </Typography>
+                        </DialogContent>
+                        <DialogActions>
+                            <Button onClick={() => setConfirmOpen(false)}>Cancel</Button>
+                            <Button
+                                variant="contained"
+                                color={data.direction === 'LONG' ? 'success' : 'error'}
+                                onClick={handleTrade}
+                                disabled={isPlacing}
+                            >
+                                {isPlacing ? 'Placing...' : 'Confirm Trade'}
+                            </Button>
+                        </DialogActions>
+                    </Dialog>
+
+                    {/* Result */}
+                    {tradeResult && (
+                        <Alert severity={tradeResult.success ? 'success' : 'error'} sx={{ mt: 2 }}>
+                            {tradeResult.success
+                                ? `✅ Order placed! ID: ${tradeResult.order.orderId}`
+                                : tradeResult.message}
+                        </Alert>
+                    )}
+                </>
+            )}
+
+            ⚠️ Important: Since gate is currently LOCKED (market closed/weekend), you won't see the button until Monday when all 5 rules are green. That's the whole point! 🛡️
+
+            Make these changes and tell me if it compiles! 💪
+        </Box>
+    )
 }
 
 export default TradingGate

@@ -16,7 +16,7 @@ export interface Candle {
 }
 const BASE_URL = 'https://apiconnect.angelbroking.com';
 
-const getHeaders = (token?: string) => ({
+export const getHeaders = (token?: string) => ({
   'Content-Type': 'application/json',
   'Accept': 'application/json',
   'X-UserType': 'USER',
@@ -28,8 +28,14 @@ const getHeaders = (token?: string) => ({
   ...(token && { 'Authorization': `Bearer ${token}` })
 });
 
+
+
 class AngelService {
   private jwtToken: string | null = null;
+  // In angel.service.ts
+  getJwtToken(): string | null {
+    return this.jwtToken;
+  }
 
   // TODO 1: implement login()
   // - generate TOTP using speakeasy
@@ -40,6 +46,7 @@ class AngelService {
       secret: process.env.ANGEL_TOTP_SECRET!,
       encoding: 'base32'
     });
+    
     
     // Login
     const loginResponse = await axios.post(

@@ -54,7 +54,7 @@ const RuleRow = ({ label, result }: { label: string; result: { passed: boolean; 
             : <CancelIcon sx={{ color: '#ef5350', fontSize: 20 }} />
         }
         <Box sx={{ flex: 1 }}>
-            <Typography variant="body2" sx={{ fontWeight: 500, textTransform: 'capitalize' }}>
+            <Typography variant="body2" sx={{ fontWeight: 500, textTransform: 'uppercase' }}>
                 {label}
             </Typography>
             <Typography variant="caption" color="text.secondary">
@@ -260,9 +260,41 @@ const TradingGate = () => {
                         📋 Rules Checklist
                     </Typography>
                     <Divider sx={{ mb: 1 }} />
-                    {Object.entries(data.rules).map(([key, rule]) => (
-                        <RuleRow key={key} label={key} result={rule} />
-                    ))}
+                    {Object.entries(data.rules).map(([key, rule]) => {
+                        // ✅ Split resistance into two rows when LOCKED
+                        if (key === 'resistance' && !data.direction) {
+                            return (
+                                <>
+                                    <RuleRow
+                                        key="resistance"
+                                        label="Resistance"
+                                        result={{ passed: rule.passed, message: `₹${data.resistance?.toFixed(2)}` }}
+                                    />
+                                    <RuleRow
+                                        key="support"
+                                        label="Support"
+                                        result={{ passed: rule.passed, message: `₹${data.support?.toFixed(2)}` }}
+                                    />
+                                </>
+                            )
+                        }
+
+                        const labelMap: Record<string, string> = {
+                            trend: 'Trend',
+                            rsi: 'RSI',
+                            macd: 'MACD',
+                            resistance: data.direction === 'SHORT' ? 'Support' : 'Resistance',
+                            breakout: data.direction === 'SHORT' ? 'Breakdown' : 'Breakout',
+                        }
+
+                        return (
+                            <RuleRow
+                                key={key}
+                                label={labelMap[key] ?? key}
+                                result={rule}
+                            />
+                        )
+                    })}
                 </Paper>
 
                 {/* Levels */}

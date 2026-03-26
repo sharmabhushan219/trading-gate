@@ -85,7 +85,10 @@ class AngelService {
         headers: getHeaders(this.jwtToken!)
       }
     );
-
+    if (!response.data.data) {
+      console.warn('No candle data returned from AngelOne');
+      return [];
+    }
       return response.data.data.map((raw: RawCandle): Candle => ({
           timestamp: raw[0],
           open: raw[1],

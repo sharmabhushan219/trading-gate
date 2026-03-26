@@ -46,6 +46,7 @@ export function evaluateGate(candles: Candle[]): GateResult {
             target: null,
         };
     }
+    console.log('Evaluating gate with', candles.length, 'candles')
     const closes = candles.map(c => c.close);
     const latest = candles[candles.length - 1];
     const previous = candles[candles.length - 2];
@@ -79,8 +80,24 @@ export function evaluateGate(candles: Candle[]): GateResult {
     const trendRule = { passed: direction !== null, message: direction ? `Trend is ${direction}` : 'No clear trend' };
     const rsiRule = { passed: rsiSignal !== 'NEUTRAL', message: `RSI signal is ${rsiSignal}` };
     const macdRule = { passed: macdSignal !== 'NEUTRAL', message: `MACD signal is ${macdSignal}` };
-    const resistanceRule = { passed: true, message: `Resistance at ${resistance.toFixed(2)}` };
-    const breakoutRule = { passed: breakoutLong || breakoutShort, message: breakoutLong ? 'Breakout above resistance!' : breakoutShort ? 'Breakdown below support!' : 'No breakout yet' };
+    const resistanceRule: RuleResult = {
+        passed: true,
+        message: direction === 'SHORT'
+            ? `Support at ${support.toFixed(2)}`
+            : direction === 'LONG'
+                ? `Resistance at ${resistance.toFixed(2)}`
+                : `Resistance: ${resistance.toFixed(2)} | Support: ${support.toFixed(2)}` // ← show both when LOCKED
+    }
+    const breakoutRule: RuleResult = {
+        passed: breakoutLong || breakoutShort,
+        message: breakoutLong
+            ? `Breakout above ${resistance.toFixed(2)}!`
+            : breakoutShort
+                ? `Breakdown below ${support.toFixed(2)}!`
+                : direction === 'SHORT'
+                    ? `Waiting for breakdown below ${support.toFixed(2)}`
+                    : `Waiting for breakout above ${resistance.toFixed(2)}`
+    }
 
     let status: GateStatus = 'LOCKED';
     if (direction && breakoutRule.passed) {
@@ -102,6 +119,24 @@ export function evaluateGate(candles: Candle[]): GateResult {
             stopLoss = latest.high;
             target = entryPrice - (stopLoss - entryPrice) * 2; // 1:2 RR
         }
+    }
+    if (candles.length < 25) {
+        return {
+            status: 'LOCKED',
+            direction: null,
+            rules: {
+                trend: { passed: false, message: 'Waiting for enough candles...' },
+                rsi: { passed: false, message: 'Waiting for enough candles...' },
+                macd: { passed: false, message: 'Waiting for enough candles...' },
+                resistance: { passed: false, message: 'Waiting for enough candles...' },
+                breakout: { passed: false, message: 'Waiting for enough candles...' },
+            },
+            resistance: null,
+            support: null,
+            entryPrice: null,
+            stopLoss: null,
+            target: null,
+        };
     }
 
     return {

@@ -32,18 +32,15 @@ export function calculateRSI(closes: number[], period: number = 14): number[] {
 }
 
 // Check if RSI just crossed above/below a level
+// ✅ New — fires at crossover AND while already above/below 50
 export function getRSISignal(closes: number[]): 'LONG' | 'SHORT' | 'NEUTRAL' {
   const rsi = calculateRSI(closes);
   if (rsi.length < 2) return 'NEUTRAL';
 
   const current = rsi[rsi.length - 1];
-  const previous = rsi[rsi.length - 2];
 
-  // Crossed above 50 → bullish
-  if (previous < 50 && current >= 50) return 'LONG';
-  
-  // Crossed below 50 → bearish
-  if (previous > 50 && current <= 50) return 'SHORT';
+  if (current >= 50) return 'LONG';   // above 50 = bullish
+  if (current < 50) return 'SHORT';   // below 50 = bearish
 
   return 'NEUTRAL';
 }

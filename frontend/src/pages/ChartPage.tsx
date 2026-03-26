@@ -1,24 +1,46 @@
 import { useQuery } from '@tanstack/react-query'
 import axios from 'axios'
-import { Container, Typography, Button, Box } from '@mui/material'
+import { Container, Typography, Button, Box, Alert } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import NiftyChart from '../components/Charts/NiftyChart'
 
 const fetchChartData = async () => {
-    const res = await axios.get('http://localhost:3001/api/chart')
+    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+    const res = await axios.get(`${apiUrl}/api/chart`)
     return res.data
 }
 
 const ChartPage = () => {
     const navigate = useNavigate()
-    const { data, isLoading } = useQuery({
+    const { data, isLoading, error } = useQuery({
         queryKey: ['chart'],
         queryFn: fetchChartData,
         refetchInterval: 60 * 1000
     })
 
     if (isLoading) return <Typography>Loading chart...</Typography>
-    if (!data) return null
+    
+    if (error) return (
+        <Container maxWidth="md" sx={{ mt: 4 }}>
+            <Alert severity="error" sx={{ mb: 2 }}>
+                Failed to load chart data. {error instanceof Error ? error.message : 'Unknown error'}
+            </Alert>
+            <Button variant="contained" onClick={() => navigate('/')}>
+                Back to Gate
+            </Button>
+        </Container>
+    )
+    
+    if (!data || data.success === false) return (
+        <Container maxWidth="md" sx={{ mt: 4 }}>
+            <Alert severity="warning" sx={{ mb: 2 }}>
+                {data?.message || 'No chart data available'}
+            </Alert>
+            <Button variant="contained" onClick={() => navigate('/')}>
+                Back to Gate
+            </Button>
+        </Container>
+    )
 
     console.log('Chart data:', data) // 👈 check structure first
 

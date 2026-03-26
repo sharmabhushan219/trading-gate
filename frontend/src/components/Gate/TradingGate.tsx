@@ -156,7 +156,8 @@ const TradingGate = () => {
     const handleTrade = async () => {
         setIsPlacing(true)
         try {
-            const response = await fetch('http://localhost:3001/api/trade', {
+            const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+            const response = await fetch(`${apiUrl}/api/trade`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -366,9 +367,9 @@ const TradingGate = () => {
                         {/* Result */}
                         {tradeResult && (
                             <Alert severity={tradeResult.success ? 'success' : 'error'} sx={{ mt: 2 }}>
-                                {tradeResult.success
+                                {tradeResult.success && tradeResult.order?.orderId
                                     ? `✅ Order placed! ID: ${tradeResult.order.orderId}`
-                                    : tradeResult.message}
+                                    : tradeResult.message || (tradeResult.success ? 'Trade executed successfully' : 'Trade failed')}
                             </Alert>
                         )}
                     </>

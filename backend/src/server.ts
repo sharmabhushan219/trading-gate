@@ -43,8 +43,16 @@ hapiServer.route({
   method: 'GET',
   path: '/api/gate',
   handler: async () => {
-    const candles = await getCandlesForAnalysis() // 👈 shared
-    return evaluateGate(candles);
+    try {
+      const candles = await getCandlesForAnalysis() // 👈 shared
+      if (!candles || candles.length === 0) {
+        return { success: false, status: 'LOCKED', message: 'No candle data available' };
+      }
+      return evaluateGate(candles);
+    } catch (error) {
+      console.error('❌ Error in /api/gate:', error);
+      return { success: false, status: 'LOCKED', message: `Analysis failed: ${error instanceof Error ? error.message : 'Unknown error'}` };
+    }
   }
 });
 
@@ -52,34 +60,47 @@ hapiServer.route({
   method: 'POST',
   path: '/api/trade',
   handler: async (request) => {
-    const { direction, currentPrice } = request.payload as {
-      direction: 'LONG' | 'SHORT',
-      currentPrice: number
-    };
+    try {
+      const { direction, currentPrice } = request.payload as {
+        direction: 'LONG' | 'SHORT',
+        currentPrice: number
+      };
 
-    // Safety checks
-    const now = new Date();
-    const hours = now.getHours();
-    const minutes = now.getMinutes();
-    const totalMinutes = hours * 60 + minutes;
+      // Input validation
+      if (!direction || !currentPrice) {
+        return { success: false, message: 'Missing direction or currentPrice' };
+      }
 
-    // Market hours: 9:15 AM (555) to 3:30 PM (930) IST
-    if (totalMinutes < 555 || totalMinutes > 930) {
-      return { success: false, message: '⛔ Market is closed!' };
+      // Safety checks
+      const now = new Date();
+      const hours = now.getHours();
+      const minutes = now.getMinutes();
+      const totalMinutes = hours * 60 + minutes;
+
+      // Market hours: 9:15 AM (555) to 3:30 PM (930) IST
+      if (totalMinutes < 555 || totalMinutes > 930) {
+        return { success: false, message: '⛔ Market is closed!' };
+      }
+
+      // Find OTM strike
+      const strike = await orderService.findOTMStrike(direction, currentPrice);
+      if (!strike) {
+        return { success: false, message: 'Could not find suitable OTM strike' };
+      }
+
+      // Place order — 1 lot only
+      const order = await orderService.placeOrder({
+        token: strike.token,
+        symbol: strike.symbol,
+        quantity: strike.lotsize,
+        orderType: 'BUY',
+      });
+
+      return { success: true, order, strike };
+    } catch (error) {
+      console.error('❌ Error in /api/trade:', error);
+      return { success: false, message: `Trade execution failed: ${error instanceof Error ? error.message : 'Unknown error'}` };
     }
-
-    // Find OTM strike
-    const strike = await orderService.findOTMStrike(direction, currentPrice);
-
-    // Place order — 1 lot only
-    const order = await orderService.placeOrder({
-      token: strike.token,
-      symbol: strike.symbol,
-      quantity: strike.lotsize,
-      orderType: 'BUY',
-    });
-
-    return { success: true, order, strike };
   }
 });
 
@@ -87,48 +108,59 @@ hapiServer.route({
   method: 'GET',
   path: '/api/chart',
   handler: async () => {
+    try {
+      const candles = await getCandlesForAnalysis()
 
-    const candles = await getCandlesForAnalysis()
-
-    const closes = candles.map(c => c.close);
-
-    // Calculate indicators
-    const ema20 = calculateEMA(closes, 20);
-    const rsi = calculateRSI(closes);
-    const { macdLine, signalLine } = calculateMACD(closes);
-
-    // Align all arrays to same length as candles
-    const offset = candles.length - ema20.length;
-
-
-
-    return {
-      candles,
-      indicators: {
-        ema20: ema20.map((v, i) => ({
-          timestamp: candles[i + offset].timestamp,
-          value: v
-        })),
-        rsi: rsi.map((v, i) => ({
-          timestamp: candles[i + (candles.length - rsi.length)].timestamp,
-          value: v
-        })),
-        macd: macdLine.map((v, i) => ({
-          timestamp: candles[i + (candles.length - macdLine.length)].timestamp,
-          value: v,
-          signal: signalLine[i] ?? null
-        }))
-      },
-      levels: {
-        resistance: Math.max(...candles.slice(-22, -2).map(c => c.high)),
-        support: Math.min(...candles.slice(-22, -2).map(c => c.low))
+      if (!candles || candles.length === 0) {
+        return { success: false, message: 'No candle data available', error: 'NO_DATA' };
       }
-    };
+
+      const closes = candles.map(c => c.close);
+
+      // Calculate indicators
+      const ema20 = calculateEMA(closes, 20);
+      const rsi = calculateRSI(closes);
+      const { macdLine, signalLine } = calculateMACD(closes);
+
+      // Align all arrays to same length as candles
+      const offset = candles.length - ema20.length;
+
+      return {
+        candles,
+        indicators: {
+          ema20: ema20.map((v, i) => ({
+            timestamp: candles[i + offset].timestamp,
+            value: v
+          })),
+          rsi: rsi.map((v, i) => ({
+            timestamp: candles[i + (candles.length - rsi.length)].timestamp,
+            value: v
+          })),
+          macd: macdLine.map((v, i) => ({
+            timestamp: candles[i + (candles.length - macdLine.length)].timestamp,
+            value: v,
+            signal: signalLine[i] ?? null
+          }))
+        },
+        levels: {
+          resistance: Math.max(...candles.slice(-22, -2).map(c => c.high)),
+          support: Math.min(...candles.slice(-22, -2).map(c => c.low))
+        }
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/chart:', error);
+      return { success: false, message: `Chart data fetch failed: ${error instanceof Error ? error.message : 'Unknown error'}`, error: 'FETCH_FAILED' };
+    }
   }
 });
 export async function startServer() {
-  await angelService.login();
-  console.log('✅ AngelOne connected');
-  await hapiServer.start();
-  console.log(`🚀 Server running on port ${process.env.PORT ?? 3001}`);
+  try {
+    await angelService.login();
+    console.log('✅ AngelOne connected');
+    await hapiServer.start();
+    console.log(`🚀 Server running on port ${process.env.PORT ?? 3001}`);
+  } catch (error) {
+    console.error('❌ Failed to start server:', error);
+    process.exit(1);
+  }
 }

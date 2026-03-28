@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import TradingGate from './components/Gate/TradingGate'
 import ChartPage from './pages/ChartPage'
+import JournalPage from './pages/JournalPage'
 // import TradingGate from './components/Gate/TradingGate'
 
 const App = () => {
@@ -26,6 +27,7 @@ const App = () => {
         <Routes>
           <Route path="/" element={<TradingGate />} />
           <Route path="/chart" element={<ChartPage />} />
+          <Route path="/journal" element={<JournalPage />} />
         </Routes>
       </ErrorBoundary>
     </ThemeProvider>

@@ -1,10 +1,53 @@
 import Hapi from '@hapi/hapi';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import angelService from './services/angel/angel.service.js';
 import { evaluateGate } from './services/rules/rules.engine.js';
 import orderService from './services/angel/order.service.js';
-import { calculateEMA } from './services/indicators/macd.service.js';
-import { calculateMACD, calculateRSI } from './services/indicators/rsi.service.js';
+import { calculateEMA, calculateMACD } from './services/indicators/macd.service.js';
+import { calculateRSI } from './services/indicators/rsi.service.js';
 
+// In-memory paper trades store
+interface PaperTrade {
+  id: string
+  direction: 'LONG' | 'SHORT'
+  symbol: string
+  entryPrice: number
+  stopLoss: number
+  target: number
+  quantity: number
+  timestamp: string
+  status: 'OPEN' | 'CLOSED'
+  exitPrice?: number
+  pnl?: number
+}
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const TRADES_FILE = path.join(__dirname, '../trades.json');
+
+const loadTrades = (): PaperTrade[] => {
+  try {
+    if (fs.existsSync(TRADES_FILE)) {
+      const data = fs.readFileSync(TRADES_FILE, 'utf8');
+      return JSON.parse(data);
+    }
+  } catch (error) {
+    console.error('Error loading trades:', error);
+  }
+  return [];
+};
+
+const saveTrades = (trades: PaperTrade[]) => {
+  try {
+    fs.writeFileSync(TRADES_FILE, JSON.stringify(trades, null, 2));
+  } catch (error) {
+    console.error('Error saving trades:', error);
+  }
+};
+
+const paperTrades: PaperTrade[] = loadTrades();
 
 const formatDate = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -69,49 +112,87 @@ hapiServer.route({
   method: 'POST',
   path: '/api/trade',
   handler: async (request) => {
-    try {
-      const { direction, currentPrice } = request.payload as {
-        direction: 'LONG' | 'SHORT',
-        currentPrice: number
-      };
-
-      // Input validation
-      if (!direction || !currentPrice) {
-        return { success: false, message: 'Missing direction or currentPrice' };
-      }
-
-      // Safety checks
-      const now = new Date();
-      const hours = now.getHours();
-      const minutes = now.getMinutes();
-      const totalMinutes = hours * 60 + minutes;
-
-      // Market hours: 9:15 AM (555) to 3:30 PM (930) IST
-      if (totalMinutes < 555 || totalMinutes > 930) {
-      return { success: false, message: '⛔ Market is closed!' };
-      }
-
-      // Find OTM strike
-      const strike = await orderService.findOTMStrike(direction, currentPrice);
-      if (!strike) {
-        return { success: false, message: 'Could not find suitable OTM strike' };
-      }
-
-      // Place order — 1 lot only
-      const order = await orderService.placeOrder({
-        token: strike.token,
-        symbol: strike.symbol,
-        quantity: strike.lotsize,
-        orderType: 'BUY',
-      });
-
-      return { success: true, order, strike };
-    } catch (error) {
-      console.error('❌ Error in /api/trade:', JSON.stringify(error, null, 2));
-      return { success: false, message: `Trade execution failed: ${error instanceof Error ? error.message : 'Unknown error'}` };
+    const { direction, currentPrice, stopLoss, target, isPaper } = request.payload as {
+      direction: 'LONG' | 'SHORT'
+      currentPrice: number
+      stopLoss: number
+      target: number
+      isPaper: boolean
     }
+
+    // Market hours check
+    const now = new Date()
+    const totalMinutes = now.getHours() * 60 + now.getMinutes()
+    if (totalMinutes < 555 || totalMinutes > 930) {
+      return { success: false, message: '⛔ Market is closed!' }
+    }
+
+    // Find OTM strike
+    const strike = await orderService.findOTMStrike(direction, currentPrice)
+
+    if (isPaper) {
+      // 📝 Paper trade — no real order
+      const trade: PaperTrade = {
+        id: Date.now().toString(),
+        direction,
+        symbol: strike.symbol,
+        entryPrice: currentPrice,
+        stopLoss,
+        target,
+        quantity: strike.lotsize,
+        timestamp: new Date().toISOString(),
+        status: 'OPEN'
+      }
+      paperTrades.push(trade)
+      return { 
+        success: true, 
+        isPaper: true,
+        trade,
+        strike,
+        message: `📝 Paper trade logged: ${strike.symbol}`
+      }
+    }
+
+    // 💰 Real trade
+    const order = await orderService.placeOrder({
+      token: strike.token,
+      symbol: strike.symbol,
+      quantity: strike.lotsize,
+      orderType: 'BUY',
+    })
+
+    return { success: true, isPaper: false, order, strike }
   }
-});
+})
+
+// Get paper trades
+hapiServer.route({
+  method: 'GET',
+  path: '/api/paper-trades',
+  handler: () => paperTrades
+})
+
+// Close paper trade
+hapiServer.route({
+  method: 'POST',
+  path: '/api/paper-trades/{id}/close',
+  handler: async (request) => {
+    const { id } = request.params
+    const { exitPrice } = request.payload as { exitPrice: number }
+    
+    const trade = paperTrades.find(t => t.id === id)
+    if (!trade) return { success: false, message: 'Trade not found' }
+
+    trade.status = 'CLOSED'
+    trade.exitPrice = exitPrice
+    trade.pnl = trade.direction === 'LONG'
+      ? (exitPrice - trade.entryPrice) * trade.quantity
+      : (trade.entryPrice - exitPrice) * trade.quantity
+
+    saveTrades(paperTrades)
+    return { success: true, trade }
+  }
+})
 
 hapiServer.route({
   method: 'GET',

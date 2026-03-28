@@ -120,25 +120,6 @@ export function evaluateGate(candles: Candle[]): GateResult {
             target = entryPrice - (stopLoss - entryPrice) * 2; // 1:2 RR
         }
     }
-    if (candles.length < 25) {
-        return {
-            status: 'LOCKED',
-            direction: null,
-            rules: {
-                trend: { passed: false, message: 'Waiting for enough candles...' },
-                rsi: { passed: false, message: 'Waiting for enough candles...' },
-                macd: { passed: false, message: 'Waiting for enough candles...' },
-                resistance: { passed: false, message: 'Waiting for enough candles...' },
-                breakout: { passed: false, message: 'Waiting for enough candles...' },
-            },
-            resistance: null,
-            support: null,
-            entryPrice: null,
-            stopLoss: null,
-            target: null,
-        };
-    }
-
     return {
         status,
         direction,
@@ -155,9 +136,4 @@ export function evaluateGate(candles: Candle[]): GateResult {
         stopLoss,
         target
     };
-    // Calculate entry, SL, target if OPEN
-    // entry = latest.close
-    // stopLoss = latest.low (for LONG) or latest.high (for SHORT)
-    // target = entry + (entry - stopLoss) * 2  (1:2 RR)
-
 }

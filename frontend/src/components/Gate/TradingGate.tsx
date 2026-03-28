@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { fetchGateStatus } from '../../services/gateApi'
 import type { GateResponse } from '../../services/gateApi'
 import { useState } from 'react'
-import { Button, Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material'
+import { Button, Dialog, DialogTitle, DialogContent, DialogActions, Switch } from '@mui/material'
 import {
     Box, Container, Typography, Paper, Grid, Chip,
     CircularProgress, Alert, Divider, LinearProgress
@@ -14,6 +14,7 @@ import TrendingDownIcon from '@mui/icons-material/TrendingDown'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import CancelIcon from '@mui/icons-material/Cancel'
 import AccessTimeIcon from '@mui/icons-material/AccessTime'
+import BookIcon from '@mui/icons-material/Book'
 
 // Gate color config
 const gateConfig = {
@@ -124,6 +125,7 @@ const TradingGate = () => {
     const [confirmOpen, setConfirmOpen] = useState(false)
     const [isPlacing, setIsPlacing] = useState(false)
     const [tradeResult, setTradeResult] = useState<any>(null);
+    const [isPaper, setIsPaper] = useState(true) // default to paper trading!
     const navigate = useNavigate();
 
     const { data, isLoading, error, dataUpdatedAt } = useQuery({
@@ -162,7 +164,10 @@ const TradingGate = () => {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     direction: data.direction,
-                    currentPrice: data.entryPrice
+                    currentPrice: data.entryPrice,
+                    stopLoss: data.stopLoss,
+                    target: data.target,
+                    isPaper,
                 })
             })
             const result = await response.json()
@@ -202,6 +207,53 @@ const TradingGate = () => {
                         Last updated: {lastUpdated}
                     </Typography>
                 </Box>
+                <Button
+                    startIcon={<BookIcon />}
+                    onClick={() => navigate('/journal')}
+                    variant="outlined"
+                    size="small"
+                    sx={{ mb: 2, ml: 1 }}
+                >
+                    Journal
+                </Button>
+                {/* Mode Toggle */}
+                <Box sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 1,
+                    mb: 2,
+                    p: 1,
+                    borderRadius: 2,
+                    bgcolor: isPaper ? 'rgba(255,152,0,0.1)' : 'rgba(239,83,80,0.1)',
+                    border: `1px solid ${isPaper ? 'rgba(255,152,0,0.3)' : 'rgba(239,83,80,0.3)'}`,
+                }}>
+                    <Typography variant="body2" color={isPaper ? '#ff9800' : 'text.secondary'}>
+                        📝 Paper
+                    </Typography>
+                    <Switch
+                        checked={!isPaper}
+                        onChange={() => setIsPaper(!isPaper)}
+                        sx={{
+                            '& .MuiSwitch-thumb': {
+                                bgcolor: isPaper ? '#ff9800' : '#ef5350'
+                            },
+                            '& .MuiSwitch-track': {
+                                bgcolor: isPaper ? 'rgba(255,152,0,0.5)' : 'rgba(239,83,80,0.5)'
+                            }
+                        }}
+                    />
+                    <Typography variant="body2" color={!isPaper ? '#ef5350' : 'text.secondary'}>
+                        💰 Real Money
+                    </Typography>
+                </Box>
+
+                {/* Warning when switching to real money */}
+                {!isPaper && (
+                    <Alert severity="warning" sx={{ mb: 2 }}>
+                        ⚠️ Real money mode — orders will be placed on AngelOne!
+                    </Alert>
+                )}
 
                 {/* Main Gate Status Card */}
                 <Paper sx={{
@@ -341,15 +393,23 @@ const TradingGate = () => {
 
                         {/* Confirm Dialog */}
                         <Dialog open={confirmOpen} onClose={() => setConfirmOpen(false)}>
-                            <DialogTitle>Confirm Trade</DialogTitle>
+                            <DialogTitle>
+                                {isPaper ? '📝 Confirm Paper Trade' : '💰 Confirm Real Trade'}
+                            </DialogTitle>
                             <DialogContent>
                                 <Typography>Direction: <strong>{data.direction}</strong></Typography>
                                 <Typography>Entry: <strong>₹{data.entryPrice?.toFixed(2)}</strong></Typography>
                                 <Typography>Stop Loss: <strong>₹{data.stopLoss?.toFixed(2)}</strong></Typography>
                                 <Typography>Target: <strong>₹{data.target?.toFixed(2)}</strong></Typography>
-                                <Typography color="error" sx={{ mt: 2 }}>
-                                    ⚠️ This will place a REAL order with REAL money!
-                                </Typography>
+                                {isPaper ? (
+                                    <Alert severity="info" sx={{ mt: 2 }}>
+                                        📝 This is a paper trade — no real money involved!
+                                    </Alert>
+                                ) : (
+                                    <Alert severity="error" sx={{ mt: 2 }}>
+                                        ⚠️ This will place a REAL order with REAL money!
+                                    </Alert>
+                                )}
                             </DialogContent>
                             <DialogActions>
                                 <Button onClick={() => setConfirmOpen(false)}>Cancel</Button>

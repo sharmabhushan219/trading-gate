@@ -1,14 +1,13 @@
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState } from 'react'
 import axios from 'axios'
 import { Box, Paper, Typography, Button, Alert } from '@mui/material'
+import { useAlertSound } from '../../hooks/useAlertSound'
 
 interface TradeMonitorProps {
   direction: 'LONG' | 'SHORT'
   slLevel: number        // NIFTY SL price
   entryPrice: number     // NIFTY entry price
   target: number         // NIFTY target price
-  optionSymbol: string   // e.g. NIFTY24MAR2623150CE
-  optionToken: string    // for placing exit order
   onExit: () => void     // called after exit
 }
 
@@ -17,25 +16,55 @@ const TradeMonitor: React.FC<TradeMonitorProps> = ({
   slLevel,
   entryPrice,
   target,
-  optionSymbol,
   onExit
 }) => {
   const [currentPrice, setCurrentPrice] = useState<number | null>(null)
   const [slBreached, setSlBreached] = useState(false)
   const [targetHit, setTargetHit] = useState(false)
+  const { playAlert } = useAlertSound()
 
-  // TODO 1: fetch live price every 15 seconds using useEffect + setInterval
-  // hint: axios.get('http://localhost:3001/api/price')
+  // 1. Fetch live price every 15 seconds
+  useEffect(() => {
+    const fetchPrice = async () => {
+      try {
+        const response = await axios.get('http://localhost:3001/api/price');
+        setCurrentPrice(response.data.price);
+      } catch (error) {
+        console.error("Error fetching price:", error);
+      }
+    };
 
-  // TODO 2: check if SL breached
-  // LONG  → SL breached if currentPrice < slLevel
-  // SHORT → SL breached if currentPrice > slLevel
+    fetchPrice(); // Fetch immediately on mount
+    const intervalId = setInterval(fetchPrice, 15000); // Fetch every 15 seconds
 
-  // TODO 3: check if target hit
-  // LONG  → target hit if currentPrice > target
-  // SHORT → target hit if currentPrice < target
+    return () => clearInterval(intervalId); // Cleanup on unmount
+  }, []);
 
-  // TODO 4: play alarm if SL breached
+  // 2. Check if SL or Target is hit and play sound
+  useEffect(() => {
+    if (currentPrice === null) return;
+
+    // Check for Stop Loss only if not already breached
+    if (!slBreached) {
+      if (
+        (direction === 'LONG' && currentPrice < slLevel) ||
+        (direction === 'SHORT' && currentPrice > slLevel)
+      ) {
+        setSlBreached(true);
+        playAlert(); // Play sound only when SL is first breached
+      }
+    }
+
+    // Check for Target only if not already hit
+    if (!targetHit) {
+      if (
+        (direction === 'LONG' && currentPrice > target) ||
+        (direction === 'SHORT' && currentPrice < target)
+      ) {
+        setTargetHit(true);
+      }
+    }
+  }, [currentPrice, direction, slLevel, target, slBreached, targetHit, playAlert]);
 
   return (
     <Paper sx={{
@@ -44,8 +73,8 @@ const TradeMonitor: React.FC<TradeMonitorProps> = ({
       border: slBreached
         ? '2px solid #ef5350'
         : targetHit
-        ? '2px solid #26a69a'
-        : '1px solid rgba(255,255,255,0.1)'
+          ? '2px solid #26a69a'
+          : '1px solid rgba(255,255,255,0.1)'
     }}>
       <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2 }}>
         🎯 Trade Monitor

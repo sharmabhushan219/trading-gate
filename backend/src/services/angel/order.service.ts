@@ -85,21 +85,21 @@ class OrderService {
                 const otmCE = withStrike
                     .filter((s: any) => s.symbol.endsWith('CE') && s.strikePrice > currentPrice)
                     .sort((a: any, b: any) => a.strikePrice - b.strikePrice)[0];
-                
+
                 if (!otmCE) {
                     throw new Error('No OTM CE strike found');
                 }
-                
+
                 return { token: otmCE.token, symbol: otmCE.symbol, lotsize: parseInt(otmCE.lotsize) };
             } else {
                 const otmPE = withStrike
                     .filter((s: any) => s.symbol.endsWith('PE') && s.strikePrice < currentPrice)
                     .sort((a: any, b: any) => b.strikePrice - a.strikePrice)[0];
-                
+
                 if (!otmPE) {
                     throw new Error('No OTM PE strike found');
                 }
-                
+
                 return { token: otmPE.token, symbol: otmPE.symbol, lotsize: parseInt(otmPE.lotsize) };
             }
         } catch (error) {

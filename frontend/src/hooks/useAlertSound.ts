@@ -1,10 +1,9 @@
-import {useRef, useEffect} from 'react';
+import {useRef, useEffect, useCallback} from 'react';
 
-export const useAlertSound = (status: string) => {
+export const useAlertSound = () => {
   const audioContextRef = useRef<AudioContext | null>(null);
-  const prevStatus = useRef<string | null>(null);
 
-  const playAlert = () => {
+  const playAlert = useCallback(() => {
     try {
       if (!audioContextRef.current) {
         audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
@@ -32,23 +31,16 @@ export const useAlertSound = (status: string) => {
     } catch (error) {
       console.error('Failed to play alert sound:', error);
     }
-  }
-
-  useEffect(() => {
-    // TODO 7: check if status changed TO 'OPEN'
-    // if previous was not OPEN and current is OPEN → play alert
-    if (prevStatus.current && prevStatus.current !== 'OPEN' && status === 'OPEN') {
-      playAlert();
-    }
-    prevStatus.current = status;
-  }, [status]);
+  }, []);
 
   useEffect(() => {
     // Cleanup audio context on unmount
     return () => {
       if (audioContextRef.current) {
-        audioContextRef.current.close();
+        audioContextRef.current.close().catch(e => console.error("Error closing audio context", e));
       }
     };
   }, []);
+
+  return { playAlert };
 };

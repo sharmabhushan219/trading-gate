@@ -14,13 +14,21 @@ export function calculateEMA(values: number[], period: number): number[] {
   return ema;
 }
 
-export function getMACDSignal(closes: number[]): 'LONG' | 'SHORT' | 'NEUTRAL' {
+export function calculateMACD(closes: number[]): {
+  macdLine: number[];
+  signalLine: number[];
+} {
   const ema12 = calculateEMA(closes, 12);
   const ema26 = calculateEMA(closes, 26);
   const diff = ema12.length - ema26.length;
   const alignedEma12 = ema12.slice(diff);
   const macdLine = alignedEma12.map((v, i) => v - ema26[i]);
   const signalLine = calculateEMA(macdLine, 9);
+  return { macdLine, signalLine };
+}
+
+export function getMACDSignal(closes: number[]): 'LONG' | 'SHORT' | 'NEUTRAL' {
+  const { macdLine, signalLine } = calculateMACD(closes);
 
   if (macdLine.length < 2 || signalLine.length < 2) return 'NEUTRAL';
 

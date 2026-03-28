@@ -1,3 +1,5 @@
+import dotenv from 'dotenv';
+dotenv.config();
 import axios from 'axios';
 import angelService from './angel.service.js';
 
@@ -9,7 +11,7 @@ const getHeaders = (token?: string) => ({
     'X-UserType': 'USER',
     'X-SourceID': 'WEB',
     'X-ClientLocalIP': '127.0.0.1',
-    'X-ClientPublicIP': '127.0.0.1',
+    'X-ClientPublicIP': process.env.IP_ADDRESS,
     'X-MACAddress': '00:00:00:00:00:00',
     'X-PrivateKey': process.env.ANGEL_API_KEY!,
     ...(token && { 'Authorization': `Bearer ${token}` })
@@ -144,7 +146,7 @@ class OrderService {
                 },
                 { headers: getHeaders(angelService.getJwtToken() ?? undefined) }
             );
-            
+            console.log('Order response:', JSON.stringify(response.data, null, 2))
             const data = response.data.data;
             if (!data || !data.orderid) {
                 throw new Error('Invalid response from API: no orderid received');

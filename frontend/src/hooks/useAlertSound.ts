@@ -1,6 +1,6 @@
 import {useRef, useEffect} from 'react';
 
-export const useAlertSound = (src: string) => {
+export const useAlertSound = (status: string) => {
   const audioContextRef = useRef<AudioContext | null>(null);
   const prevStatus = useRef<string | null>(null);
 
@@ -18,6 +18,8 @@ export const useAlertSound = (src: string) => {
 
       oscillator.frequency.value = 800;
       gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+      gainNode.gain.setValueAtTime(0, audioContext.currentTime + 0.15) // fade out
+
 
       oscillator.start(audioContext.currentTime);
       oscillator.stop(audioContext.currentTime + 0.1);
@@ -35,11 +37,11 @@ export const useAlertSound = (src: string) => {
   useEffect(() => {
     // TODO 7: check if status changed TO 'OPEN'
     // if previous was not OPEN and current is OPEN → play alert
-    if (prevStatus.current && prevStatus.current !== 'OPEN' && src === 'OPEN') {
+    if (prevStatus.current && prevStatus.current !== 'OPEN' && status === 'OPEN') {
       playAlert();
     }
-    prevStatus.current = src;
-  }, [src]);
+    prevStatus.current = status;
+  }, [status]);
 
   useEffect(() => {
     // Cleanup audio context on unmount

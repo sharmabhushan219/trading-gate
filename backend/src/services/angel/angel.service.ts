@@ -1,7 +1,7 @@
-import axios from 'axios';
-import speakeasy from 'speakeasy';
 import dotenv from 'dotenv';
 dotenv.config();
+import axios from 'axios';
+import speakeasy from 'speakeasy';
 
 // Candle tuple from AngelOne API
 type RawCandle = [string, number, number, number, number, number];
@@ -46,7 +46,7 @@ class AngelService {
       secret: process.env.ANGEL_TOTP_SECRET!,
       encoding: 'base32'
     });
-    
+
     
     // Login
     const loginResponse = await axios.post(
@@ -60,7 +60,7 @@ class AngelService {
     );
     
     this.jwtToken = loginResponse.data.data.jwtToken;
-    console.log('✅ Login successful, token:', this.jwtToken);
+    console.log('✅ Login successfull');
   }
 
   // TODO 2: implement getCandles()
@@ -98,6 +98,19 @@ class AngelService {
           volume: raw[5],
 }));
   }
+  async getQuote(): Promise<number> {
+  const response = await axios.post(
+    `${BASE_URL}/rest/secure/angelbroking/market/v1/quote/`,
+    {
+      mode: 'LTP',
+      exchangeTokens: {
+        NSE: ['99926000'] // NIFTY 50
+      }
+    },
+    { headers: getHeaders(this.jwtToken!) }
+  );
+  return response.data.data.fetched[0].ltp;
+}
 }
 
 

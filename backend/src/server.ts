@@ -35,6 +35,15 @@ const hapiServer = Hapi.server({
 
 hapiServer.route({
   method: 'GET',
+  path: '/api/price',
+  handler: async () => {
+    const quote = await angelService.getQuote()
+    return { price: quote }
+  }
+})
+
+hapiServer.route({
+  method: 'GET',
   path: '/health',
   handler: () => ({ status: 'ok' })
 });
@@ -79,7 +88,7 @@ hapiServer.route({
 
       // Market hours: 9:15 AM (555) to 3:30 PM (930) IST
       if (totalMinutes < 555 || totalMinutes > 930) {
-        return { success: false, message: '⛔ Market is closed!' };
+      return { success: false, message: '⛔ Market is closed!' };
       }
 
       // Find OTM strike
@@ -98,7 +107,7 @@ hapiServer.route({
 
       return { success: true, order, strike };
     } catch (error) {
-      console.error('❌ Error in /api/trade:', error);
+      console.error('❌ Error in /api/trade:', JSON.stringify(error, null, 2));
       return { success: false, message: `Trade execution failed: ${error instanceof Error ? error.message : 'Unknown error'}` };
     }
   }

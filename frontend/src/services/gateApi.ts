@@ -14,7 +14,7 @@ export interface RuleResult {
 export interface GateResponse {
   status: 'LOCKED' | 'READY' | 'OPEN'
   direction: 'LONG' | 'SHORT' | null
-  rules: {
+  rules?: {
     trend: RuleResult
     rsi: RuleResult
     macd: RuleResult
@@ -26,6 +26,9 @@ export interface GateResponse {
   entryPrice: number | null
   stopLoss: number | null
   target: number | null
+  success?: boolean
+  message?: string
+  error?: string
 }
 
 export const fetchGateStatus = async (selectedRules?: string[]): Promise<GateResponse> => {

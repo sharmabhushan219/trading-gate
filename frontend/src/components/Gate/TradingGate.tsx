@@ -229,6 +229,15 @@ const TradingGate = () => {
 
     if (!data) return null // Gate data is not available
 
+    if (!data.rules) return (
+        <Container maxWidth="sm" sx={{ mt: 8 }}>
+            {renderHeader()}
+            <Alert severity="warning">
+                {data.message || 'Gate data is unavailable right now. Please try again shortly.'}
+            </Alert>
+        </Container>
+    )
+
     const filteredRulesEntries = Object.entries(data.rules).filter(([key]) => selectedRules.includes(key));
     const rulesPassedCount = filteredRulesEntries.filter(([, r]) => r.passed).length
     const totalRules = filteredRulesEntries.length

@@ -7,11 +7,22 @@ const databaseHost = process.env.DB_HOST ?? '127.0.0.1';
 const databasePort = Number(process.env.DB_PORT ?? 3306);
 const databaseUser = process.env.DB_USER ?? 'root';
 const databasePassword = process.env.DB_PASSWORD ?? '';
+const useSsl = process.env.DB_SSL === 'true';
+const rejectUnauthorized = process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false';
+const ssl =
+  useSsl
+    ? {
+        ssl: {
+          rejectUnauthorized,
+        },
+      }
+    : undefined;
 
 const sequelize = databaseUrl
   ? new Sequelize(databaseUrl, {
       dialect: 'mysql',
       logging: false,
+      dialectOptions: ssl,
     })
   : new Sequelize({
       dialect: 'mysql',
@@ -21,6 +32,7 @@ const sequelize = databaseUrl
       username: databaseUser,
       password: databasePassword,
       logging: false,
+      dialectOptions: ssl,
     });
 
 async function ensureDatabaseExists() {
@@ -33,6 +45,11 @@ async function ensureDatabaseExists() {
     port: databasePort,
     user: databaseUser,
     password: databasePassword,
+    ssl: useSsl
+      ? {
+          rejectUnauthorized,
+        }
+      : undefined,
   });
 
   try {

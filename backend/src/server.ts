@@ -9,8 +9,9 @@ import { evaluateGate } from './services/rules/rules.engine.js';
 import orderService from './services/angel/order.service.js';
 import { calculateEMA, calculateMACD } from './services/indicators/macd.service.js';
 import { calculateRSI } from './services/indicators/rsi.service.js';
+import { connectDatabase } from './lib/database.js';
+import TradeModel from './models/trade.model.js';
 
-// In-memory trades store
 interface Trade {
   id: string;
   direction: 'LONG' | 'SHORT';
@@ -43,7 +44,7 @@ const resolveExistingPath = (...candidatePaths: string[]) => {
   return path.resolve(__dirname, candidatePaths[0]);
 };
 
-const TRADES_FILE = resolveExistingPath('../trades.json', '../../trades.json');
+const LEGACY_TRADES_FILE = resolveExistingPath('../trades.json', '../../trades.json');
 const FRONTEND_DIST_DIR = resolveExistingPath('../../frontend/dist', '../../../frontend/dist');
 const FRONTEND_INDEX_FILE = path.join(FRONTEND_DIST_DIR, 'index.html');
 const MIME_TYPES: Record<string, string> = {
@@ -80,29 +81,53 @@ const resolveFrontendAsset = (requestedPath: string) => {
 const getMimeType = (filePath: string) =>
   MIME_TYPES[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream';
 
-const loadTrades = (): Trade[] => {
-  try {
-    if (fs.existsSync(TRADES_FILE)) {
-      const data = fs.readFileSync(TRADES_FILE, 'utf8');
-      // BACKWARDS COMPATIBILITY
-      const trades = JSON.parse(data);
-      return trades.map((t: any) => ({ ...t, isPaper: t.isPaper ?? true }));
-    }
-  } catch (error) {
-    console.error('Error loading trades:', error);
+const toTrade = (trade: TradeModel): Trade => ({
+  id: trade.id,
+  direction: trade.direction,
+  symbol: trade.symbol,
+  entryPrice: trade.entryPrice,
+  stopLoss: trade.stopLoss,
+  target: trade.target,
+  quantity: trade.quantity,
+  timestamp: trade.timestamp,
+  status: trade.status,
+  isPaper: trade.isPaper,
+  exitPrice: trade.exitPrice ?? undefined,
+  pnl: trade.pnl ?? undefined,
+  token: trade.token ?? undefined,
+  stopLossPrice: trade.stopLossPrice ?? undefined,
+  niftyEntryPrice: trade.niftyEntryPrice ?? undefined,
+});
+
+const loadLegacyTrades = (): Trade[] => {
+  if (!fs.existsSync(LEGACY_TRADES_FILE)) {
+    return [];
   }
-  return [];
+
+  try {
+    const data = fs.readFileSync(LEGACY_TRADES_FILE, 'utf8');
+    const parsedTrades = JSON.parse(data) as Trade[];
+    return parsedTrades.map((trade) => ({ ...trade, isPaper: trade.isPaper ?? true }));
+  } catch (error) {
+    console.error('Error loading legacy trades.json data:', error);
+    return [];
+  }
 };
 
-const saveTrades = (trades: Trade[]) => {
-  try {
-    fs.writeFileSync(TRADES_FILE, JSON.stringify(trades, null, 2));
-  } catch (error) {
-    console.error('Error saving trades:', error);
+const bootstrapLegacyTrades = async () => {
+  const existingTradeCount = await TradeModel.count();
+  if (existingTradeCount > 0) {
+    return;
   }
-};
 
-const trades: Trade[] = loadTrades();
+  const legacyTrades = loadLegacyTrades();
+  if (legacyTrades.length === 0) {
+    return;
+  }
+
+  await TradeModel.bulkCreate(legacyTrades);
+  console.log(`✅ Imported ${legacyTrades.length} legacy trades from trades.json`);
+};
 
 const formatDate = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -217,8 +242,7 @@ hapiServer.route({
       }
     }
     
-    trades.push(trade)
-    saveTrades(trades);
+    await TradeModel.create(trade);
 
     return { 
       success: true, 
@@ -235,19 +259,25 @@ hapiServer.route({
   method: 'GET',
   path: '/api/trades',
   handler: async () => {
+    const trades = await TradeModel.findAll({
+      order: [['timestamp', 'DESC']],
+    });
+
     return Promise.all(
       trades.map(async (trade) => {
-        if (trade.status === 'OPEN' && trade.token) {
+        const serializedTrade = toTrade(trade);
+
+        if (serializedTrade.status === 'OPEN' && serializedTrade.token) {
           try {
-            const livePrice = await angelService.getQuoteForSymbol(trade.token);
+            const livePrice = await angelService.getQuoteForSymbol(serializedTrade.token);
             // Because you buy options (CE for Long, PE for Short), PnL is always (live - entry) * qty
-            const livePnl = (livePrice - trade.entryPrice) * trade.quantity;
-            return { ...trade, livePrice, livePnl };
+            const livePnl = (livePrice - serializedTrade.entryPrice) * serializedTrade.quantity;
+            return { ...serializedTrade, livePrice, livePnl };
           } catch (error) {
-            return trade;
+            return serializedTrade;
           }
         }
-        return trade;
+        return serializedTrade;
       })
     );
   }
@@ -283,7 +313,7 @@ hapiServer.route({
   handler: async (request) => {
     const { id } = request.params
     
-    const trade = trades.find(t => t.id === id)
+    const trade = await TradeModel.findByPk(id)
     if (!trade) return { success: false, message: 'Trade not found' }
 
     if (!trade.token) {
@@ -308,8 +338,8 @@ hapiServer.route({
     // Option buying PnL is always (Exit - Entry) * Quantity, regardless of CE or PE
     trade.pnl = (exitPrice - trade.entryPrice) * trade.quantity
 
-    saveTrades(trades)
-    return { success: true, trade }
+    await trade.save();
+    return { success: true, trade: toTrade(trade) }
   }
 })
 
@@ -383,6 +413,9 @@ hapiServer.route({
 
 export async function startServer() {
   try {
+    await connectDatabase();
+    console.log('✅ MySQL connected');
+    await bootstrapLegacyTrades();
     await hapiServer.start();
     console.log(`🚀 Server running on port ${process.env.PORT ?? 3001}`);
   } catch (error) {

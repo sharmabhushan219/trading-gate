@@ -1,44 +1,47 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import axios from 'axios'
+import { useState } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import axios from 'axios';
 import {
     Container, Typography, Paper, Box,
-    Button, Chip, Alert
-} from '@mui/material'
-import { useNavigate } from 'react-router-dom'
+    Button, Chip, Alert, ToggleButton, ToggleButtonGroup
+} from '@mui/material';
+import { useNavigate } from 'react-router-dom';
 
-const fetchPaperTrades = async () => {
-    const res = await axios.get('http://localhost:3001/api/paper-trades')
-    return res.data
+const fetchTrades = async () => {
+    const res = await axios.get('http://localhost:3001/api/trades');
+    return res.data;
 }
 
 const JournalPage = () => {
-    const navigate = useNavigate()
-    const queryClient = useQueryClient()
+    const navigate = useNavigate();
+    const queryClient = useQueryClient();
+    const [showPaper, setShowPaper] = useState(true);
 
     const { data: trades = [], isLoading } = useQuery({
-        queryKey: ['paper-trades'],
-        queryFn: fetchPaperTrades,
+        queryKey: ['trades'],
+        queryFn: fetchTrades,
         refetchInterval: 15000 // refresh every 15 seconds
-    })
+    });
 
     const closeTrade = useMutation({
-        mutationFn: async ({ id, exitPrice }: { id: string, exitPrice: number }) => {
+        mutationFn: async ({ id }: { id: string }) => {
             const res = await axios.post(
-                `http://localhost:3001/api/paper-trades/${id}/close`,
-                { exitPrice }
-            )
-            return res.data
+                `http://localhost:3001/api/trades/${id}/close`
+            );
+            return res.data;
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['paper-trades'] })
+            queryClient.invalidateQueries({ queryKey: ['trades'] });
         }
-    })
+    });
 
-    const totalPnL = trades
+    const filteredTrades = trades.filter((t: any) => t.isPaper === showPaper);
+
+    const totalPnL = filteredTrades
         .filter((t: any) => t.pnl !== undefined)
-        .reduce((sum: number, t: any) => sum + t.pnl, 0)
+        .reduce((sum: number, t: any) => sum + t.pnl, 0);
 
-    if (isLoading) return <Typography>Loading...</Typography>
+    if (isLoading) return <Typography>Loading...</Typography>;
 
     return (
         <Container maxWidth="md" sx={{ py: 4 }}>
@@ -46,10 +49,27 @@ const JournalPage = () => {
                 ← Back to Gate
             </Button>
 
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 3 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
                 <Typography variant="h5" fontWeight={700}>
-                    📝 Paper Trade Journal
+                    Trade Journal
                 </Typography>
+                <ToggleButtonGroup
+                    value={showPaper ? 'paper' : 'real'}
+                    exclusive
+                    onChange={(e, value) => {
+                        if (value !== null) {
+                            setShowPaper(value === 'paper');
+                        }
+                    }}
+                    aria-label="trade type"
+                >
+                    <ToggleButton value="paper" aria-label="paper trades">
+                        📝 Paper
+                    </ToggleButton>
+                    <ToggleButton value="real" aria-label="real trades">
+                        💰 Real
+                    </ToggleButton>
+                </ToggleButtonGroup>
                 <Box sx={{ textAlign: 'right' }}>
                     <Typography variant="caption" color="text.secondary">Total P&L</Typography>
                     <Typography
@@ -62,13 +82,13 @@ const JournalPage = () => {
                 </Box>
             </Box>
 
-            {trades.length === 0 && (
+            {filteredTrades.length === 0 && (
                 <Alert severity="info">
-                    No paper trades yet — switch to Paper mode and take a trade!
+                    No {showPaper ? 'paper' : 'real'} trades yet.
                 </Alert>
             )}
 
-            {trades.map((trade: any) => (
+            {filteredTrades.map((trade: any) => (
                 <Paper key={trade.id} sx={{
                     p: 3,
                     mb: 2,
@@ -153,13 +173,7 @@ const JournalPage = () => {
                             color="error"
                             size="small"
                             onClick={() => {
-                                const exitPrice = prompt('Enter exit price (NIFTY):')
-                                if (exitPrice) {
-                                    closeTrade.mutate({
-                                        id: trade.id,
-                                        exitPrice: parseFloat(exitPrice)
-                                    })
-                                }
+                                closeTrade.mutate({ id: trade.id })
                             }}
                         >
                             Close Trade

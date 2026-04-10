@@ -2,16 +2,17 @@ import dotenv from 'dotenv';
 dotenv.config();
 import axios from 'axios';
 import angelService from './angel.service.js';
+import publicIp from 'public-ip';
 
 const BASE_URL = 'https://apiconnect.angelbroking.com';
 
-const getHeaders = (token?: string) => ({
+const getHeaders = (token?: string, ip: string = '127.0.0.1') => ({
     'Content-Type': 'application/json',
     'Accept': 'application/json',
     'X-UserType': 'USER',
     'X-SourceID': 'WEB',
     'X-ClientLocalIP': '127.0.0.1',
-    'X-ClientPublicIP': process.env.IP_ADDRESS,
+    'X-ClientPublicIP': ip,
     'X-MACAddress': '00:00:00:00:00:00',
     'X-PrivateKey': process.env.ANGEL_API_KEY!,
     ...(token && { 'Authorization': `Bearer ${token}` })
@@ -32,6 +33,10 @@ export interface PlacedOrder {
 }
 
 class OrderService {
+    private scripMasterCache: any[] | null = null;
+    private lastCacheFetch: number = 0;
+    private readonly CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
+
     // TODO 1: implement findOTMStrike(direction, currentPrice)
     // - fetch scrip master
     // - find nearest expiry dynamically
@@ -42,10 +47,18 @@ class OrderService {
                 throw new Error('Invalid current price');
             }
 
-            const response = await axios.get(
-                'https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json'
-            );
-            const scrips = response.data;
+            let scrips = this.scripMasterCache;
+            const now = Date.now();
+
+            if (!scrips || (now - this.lastCacheFetch) > this.CACHE_TTL) {
+                console.log('fetching fresh scrip master...');
+                const response = await axios.get(
+                    'https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json'
+                );
+                this.scripMasterCache = response.data;
+                this.lastCacheFetch = now;
+                scrips = response.data;
+            }
 
             if (!scrips || scrips.length === 0) {
                 throw new Error('No scrip data available');
@@ -131,6 +144,13 @@ class OrderService {
                 throw new Error('Invalid order parameters');
             }
 
+            let currentIp = '127.0.0.1';
+            try {
+                currentIp = await publicIp.v4();
+            } catch (e) {
+                console.warn('Could not detect public IP for order, using default');
+            }
+
             const response = await axios.post(
                 `${BASE_URL}/rest/secure/angelbroking/order/v1/placeOrder`,
                 {
@@ -144,10 +164,16 @@ class OrderService {
                     duration: 'DAY',
                     quantity: params.quantity.toString(),
                 },
-                { headers: getHeaders(angelService.getJwtToken() ?? undefined) }
+                { headers: getHeaders(angelService.getJwtToken() ?? undefined, currentIp) }
             );
-            console.log('Order response:', JSON.stringify(response.data, null, 2))
-            const data = response.data.data;
+            
+            console.log('Order response:', JSON.stringify(response.data, null, 2));
+            const apiResponse = response.data;
+            if (apiResponse.status !== true) {
+                throw new Error(`API Error: ${apiResponse.message} (Code: ${apiResponse.errorcode})`);
+            }
+
+            const data = apiResponse.data;
             if (!data || !data.orderid) {
                 throw new Error('Invalid response from API: no orderid received');
             }
@@ -156,7 +182,7 @@ class OrderService {
                 orderId: data.orderid,
                 symbol: params.symbol,
                 quantity: params.quantity,
-                status: data.status,
+                status: apiResponse.message,
             };
         } catch (error) {
             console.error('❌ Error placing order:', error);

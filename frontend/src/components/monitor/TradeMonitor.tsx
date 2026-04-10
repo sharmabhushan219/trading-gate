@@ -5,10 +5,11 @@ import { useAlertSound } from '../../hooks/useAlertSound'
 
 interface TradeMonitorProps {
   direction: 'LONG' | 'SHORT'
-  slLevel: number        // NIFTY SL price
-  entryPrice: number     // NIFTY entry price
-  target: number         // NIFTY target price
+  slLevel?: number       // NIFTY SL price
+  entryPrice?: number    // NIFTY entry price
+  target?: number        // NIFTY target price
   onExit: () => void     // called after exit
+  tradeId?: string       // Unique ID of the trade to monitor
 }
 
 const TradeMonitor: React.FC<TradeMonitorProps> = ({
@@ -16,55 +17,75 @@ const TradeMonitor: React.FC<TradeMonitorProps> = ({
   slLevel,
   entryPrice,
   target,
-  onExit
+  onExit,
+  tradeId
 }) => {
   const [currentPrice, setCurrentPrice] = useState<number | null>(null)
   const [slBreached, setSlBreached] = useState(false)
   const [targetHit, setTargetHit] = useState(false)
+  const [pnl, setPnl] = useState<number>(0) // Add state variable for PnL
   const { playAlert } = useAlertSound()
+  const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001'
 
   // 1. Fetch live price every 15 seconds
   useEffect(() => {
-    const fetchPrice = async () => {
+    const fetchData = async () => {
       try {
-        const response = await axios.get('http://localhost:3001/api/price');
-        setCurrentPrice(response.data.price);
+         const priceRes = await axios.get(`${apiUrl}/api/price`);
+        setCurrentPrice(priceRes.data.price);
+
+        // Fetch trades for actual option live PnL
+        const tradesRes = await axios.get(`${apiUrl}/api/trades`);
+        const openTrade = tradesRes.data.find((t: any) => tradeId ? t.id === tradeId : t.status === 'OPEN');
+         if (openTrade && openTrade.livePnl !== undefined) {
+          setPnl(openTrade.livePnl);
+        } else {
+          // Fallback to index point difference if no livePnl provided
+          const baseEntry = entryPrice ?? priceRes.data.price;
+          setPnl(direction === 'LONG' 
+            ? priceRes.data.price - baseEntry 
+            : baseEntry - priceRes.data.price);
+        }
       } catch (error) {
-        console.error("Error fetching price:", error);
+        console.error("Error fetching data:", error);
       }
     };
 
-    fetchPrice(); // Fetch immediately on mount
-    const intervalId = setInterval(fetchPrice, 15000); // Fetch every 15 seconds
+    fetchData(); // Fetch immediately on mount
+    const intervalId = setInterval(fetchData, 15000); // Fetch every 15 seconds
 
     return () => clearInterval(intervalId); // Cleanup on unmount
-  }, []);
+  }, [direction, entryPrice, tradeId, apiUrl]);
 
-  // 2. Check if SL or Target is hit and play sound
+  // 2. Check if SL or Target is hit and play sound + auto exit
   useEffect(() => {
     if (currentPrice === null) return;
 
     // Check for Stop Loss only if not already breached
-    if (!slBreached) {
+    if (!slBreached && slLevel !== undefined) {
       if (
         (direction === 'LONG' && currentPrice < slLevel) ||
         (direction === 'SHORT' && currentPrice > slLevel)
       ) {
         setSlBreached(true);
         playAlert(); // Play sound only when SL is first breached
+        onExit();    // Automatically close the trade
       }
     }
 
     // Check for Target only if not already hit
-    if (!targetHit) {
+    if (!targetHit && target !== undefined) {
       if (
         (direction === 'LONG' && currentPrice > target) ||
         (direction === 'SHORT' && currentPrice < target)
       ) {
         setTargetHit(true);
+        playAlert(); // Play sound only when target is first hit
+        // onExit(); // Uncomment to also auto-exit when target is hit
       }
     }
-  }, [currentPrice, direction, slLevel, target, slBreached, targetHit, playAlert]);
+  }, [currentPrice, slBreached, targetHit, direction, slLevel, target, onExit])
+
 
   return (
     <Paper sx={{
@@ -80,7 +101,24 @@ const TradeMonitor: React.FC<TradeMonitorProps> = ({
         🎯 Trade Monitor
       </Typography>
 
-      {/* Current Price */}
+      {/* Live Option PnL Highlight Card */}
+      <Box sx={{ 
+        display: 'flex', 
+        justifyContent: 'space-between', 
+        alignItems: 'center',
+        mb: 3, 
+        p: 2, 
+        bgcolor: pnl >= 0 ? 'rgba(38,166,154,0.1)' : 'rgba(239,83,80,0.1)', 
+        borderRadius: 2, 
+        border: `1px solid ${pnl >= 0 ? 'rgba(38,166,154,0.3)' : 'rgba(239,83,80,0.3)'}` 
+      }}>
+        <Typography color="text.secondary" fontWeight={600}>Live PnL</Typography>
+        <Typography variant="h5" fontWeight={800} color={pnl >= 0 ? '#26a69a' : '#ef5350'}>
+          {pnl >= 0 ? '+' : '-'}₹{Math.abs(pnl).toFixed(2)}
+        </Typography>
+      </Box>
+
+      {/* Live NIFTY Index Price */}
       <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
         <Typography color="text.secondary">Live NIFTY</Typography>
         <Typography variant="h6" fontWeight={700}>
@@ -92,15 +130,15 @@ const TradeMonitor: React.FC<TradeMonitorProps> = ({
       <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
         <Box sx={{ textAlign: 'center' }}>
           <Typography variant="caption" color="text.secondary">Entry</Typography>
-          <Typography fontWeight={700}>₹{entryPrice.toFixed(2)}</Typography>
+          <Typography fontWeight={700}>₹{entryPrice?.toFixed(2) ?? 'N/A'}</Typography>
         </Box>
         <Box sx={{ textAlign: 'center' }}>
           <Typography variant="caption" color="#ef5350">Stop Loss</Typography>
-          <Typography fontWeight={700} color="#ef5350">₹{slLevel.toFixed(2)}</Typography>
+          <Typography fontWeight={700} color="#ef5350">₹{slLevel?.toFixed(2) ?? 'N/A'}</Typography>
         </Box>
         <Box sx={{ textAlign: 'center' }}>
           <Typography variant="caption" color="#26a69a">Target</Typography>
-          <Typography fontWeight={700} color="#26a69a">₹{target.toFixed(2)}</Typography>
+          <Typography fontWeight={700} color="#26a69a">₹{target?.toFixed(2) ?? 'N/A'}</Typography>
         </Box>
       </Box>
 

@@ -3,8 +3,11 @@ import BarChartIcon from '@mui/icons-material/BarChart'
 import { useNavigate } from 'react-router-dom'
 import { fetchGateStatus } from '../../services/gateApi'
 import type { GateResponse } from '../../services/gateApi'
-import { useState } from 'react'
-import { Button, Dialog, DialogTitle, DialogContent, DialogActions, Switch } from '@mui/material'
+import { useState, useEffect, useMemo } from 'react'
+import {
+    Button, Dialog, DialogTitle, DialogContent, DialogActions, Switch,
+    Accordion, AccordionSummary, AccordionDetails, FormGroup, FormControlLabel, Checkbox
+} from '@mui/material'
 import {
     Box, Container, Typography, Paper, Grid, Chip,
     CircularProgress, Alert, Divider, LinearProgress
@@ -14,7 +17,10 @@ import TrendingDownIcon from '@mui/icons-material/TrendingDown'
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import CancelIcon from '@mui/icons-material/Cancel'
 import AccessTimeIcon from '@mui/icons-material/AccessTime'
+import TradeMonitor from '../monitor/TradeMonitor'
 import BookIcon from '@mui/icons-material/Book'
+import SettingsIcon from '@mui/icons-material/Settings'
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 
 // Gate color config
 const gateConfig = {
@@ -124,16 +130,46 @@ const TradeSetup = ({ data }: { data: GateResponse }) => {
 const TradingGate = () => {
     const [confirmOpen, setConfirmOpen] = useState(false)
     const [isPlacing, setIsPlacing] = useState(false)
-    const [tradeResult, setTradeResult] = useState<any>(null);
+    const [tradeResult, setTradeResult] = useState<any>(null)
     const [isPaper, setIsPaper] = useState(true) // default to paper trading!
-    const navigate = useNavigate();
+    const [selectedRules, setSelectedRules] = useState<string[]>(['trend', 'rsi', 'macd', 'resistance', 'breakout'])
+    const [activeTrade, setActiveTrade] = useState<any>(null)
+    const [isCheckingTrade, setIsCheckingTrade] = useState(true)
+    const navigate = useNavigate()
+
+    // Check for an open trade on mount
+    useEffect(() => {
+        const checkForOpenTrade = async () => {
+            try {
+                const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001'
+                const response = await fetch(`${apiUrl}/api/trades`)
+                const trades = await response.json()
+                const openTrade = trades.find((t: any) => t.status === 'OPEN')
+                setActiveTrade(openTrade || null)
+            } catch (err) {
+                console.error("Could not check for open trades", err)
+            } finally {
+                setIsCheckingTrade(false)
+            }
+        }
+        checkForOpenTrade()
+    }, [])
 
     const { data, isLoading, error, dataUpdatedAt } = useQuery({
-        queryKey: ['gate'],
-        queryFn: fetchGateStatus,
+        queryKey: ['gate', selectedRules],
+        queryFn: () => fetchGateStatus(selectedRules),
     })
 
-    if (isLoading) return (
+    const toggleRule = (ruleId: string) => {
+        setSelectedRules(prev =>
+            prev.includes(ruleId)
+                ? prev.filter(id => id !== ruleId)
+                : [...prev, ruleId]
+        )
+    }
+
+    // Show a loader while checking for trades or fetching gate status
+    if (isCheckingTrade || isLoading) return (
         <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
             <Box sx={{ textAlign: 'center' }}>
                 <CircularProgress sx={{ color: '#26a69a', mb: 2 }} />
@@ -148,11 +184,58 @@ const TradingGate = () => {
         </Container>
     )
 
-    if (!data) return null
+    const handleExitTrade = async () => {
+        if (!activeTrade) return
+        try {
+            const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001'
+            await fetch(`${apiUrl}/api/trades/${activeTrade.id}/close`, { method: 'POST' })
+            setActiveTrade(null) // Return to gate screen
+        } catch (err) {
+            console.error("Failed to close trade", err)
+            // Optionally show an error to the user
+        }
+    }
+
+    // Extract the header so it shows up in both the Gate and Trade Monitor views
+    const renderHeader = () => (
+        <Box sx={{ mb: 4, textAlign: 'center' }}>
+            <Typography variant="h5" fontWeight={700} sx={{ letterSpacing: 2, color: 'text.secondary', mb: 0.5 }}>
+                NIFTY 50
+            </Typography>
+            <Box sx={{ display: 'flex', justifyContent: 'center', gap: 2, mb: 2 }}>
+                <Button
+                    startIcon={<BarChartIcon />}
+                    onClick={() => navigate('/chart')}
+                    variant="outlined"
+                    size="small"
+                >
+                    View Chart
+                </Button>
+                <Button
+                    startIcon={<BookIcon />}
+                    onClick={() => navigate('/journal')}
+                    variant="outlined"
+                    size="small"
+                >
+                    Journal
+                </Button>
+            </Box>
+            {!activeTrade && dataUpdatedAt && (
+                <Typography variant="caption" sx={{ color: 'text.secondary', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.5 }}>
+                    <AccessTimeIcon sx={{ fontSize: 12 }} />
+                    Last updated: {new Date(dataUpdatedAt).toLocaleTimeString('en-IN')}
+                </Typography>
+            )}
+        </Box>
+    )
+
+    if (!data) return null // Gate data is not available
+
+    const filteredRulesEntries = Object.entries(data.rules).filter(([key]) => selectedRules.includes(key));
+    const rulesPassedCount = filteredRulesEntries.filter(([, r]) => r.passed).length
+    const totalRules = filteredRulesEntries.length
 
     const config = gateConfig[data.status]
-    const rulesPassedCount = Object.values(data.rules).filter(r => r.passed).length
-    const totalRules = Object.values(data.rules).length
     const lastUpdated = new Date(dataUpdatedAt).toLocaleTimeString('en-IN')
 
     const handleTrade = async () => {
@@ -168,12 +251,17 @@ const TradingGate = () => {
                     stopLoss: data.stopLoss,
                     target: data.target,
                     isPaper,
+                    stopLossPrice: data.stopLoss, // Add this field
                 })
             })
             const result = await response.json()
             setTradeResult(result)
+            if (result.success && result.trade) {
+                setActiveTrade(result.trade)
+            }
         } catch (err) {
             console.error('Trade failed:', err)
+            setTradeResult({ success: false, message: `Connection failed. Check backend console.` })
         } finally {
             setIsPlacing(false)
             setConfirmOpen(false)
@@ -188,34 +276,61 @@ const TradingGate = () => {
         }}>
             <Container maxWidth="sm">
 
-                {/* Header */}
-                <Box sx={{ mb: 4, textAlign: 'center' }}>
-                    <Typography variant="h5" fontWeight={700} sx={{ letterSpacing: 2, color: 'text.secondary', mb: 0.5 }}>
-                        NIFTY 50
-                    </Typography>
-                    <Button
-                        startIcon={<BarChartIcon />}
-                        onClick={() => navigate('/chart')}
-                        variant="outlined"
-                        size="small"
-                        sx={{ mb: 2 }}
-                    >
-                        View Chart
-                    </Button>
-                    <Typography variant="caption" sx={{ color: 'text.secondary', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.5 }}>
-                        <AccessTimeIcon sx={{ fontSize: 12 }} />
-                        Last updated: {lastUpdated}
-                    </Typography>
-                </Box>
-                <Button
-                    startIcon={<BookIcon />}
-                    onClick={() => navigate('/journal')}
-                    variant="outlined"
-                    size="small"
-                    sx={{ mb: 2, ml: 1 }}
-                >
-                    Journal
-                </Button>
+                {renderHeader()}
+
+                {/* Setup Configuration */}
+                <Accordion sx={{ mb: 3, bgcolor: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.1)', backgroundImage: 'none' }}>
+                    <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                            <SettingsIcon sx={{ fontSize: 20, color: 'text.secondary' }} />
+                            <Typography variant="subtitle2" fontWeight={600} color="text.secondary">
+                                SETUP CONFIGURATION
+                            </Typography>
+                        </Box>
+                    </AccordionSummary>
+                    <AccordionDetails>
+                        <FormGroup row>
+                            <FormControlLabel
+                                control={<Checkbox size="small" checked={selectedRules.includes('trend')} onChange={() => toggleRule('trend')} />}
+                                label={<Typography variant="caption">Moving Average (Trend)</Typography>}
+                            />
+                            <FormControlLabel
+                                control={<Checkbox size="small" checked={selectedRules.includes('rsi')} onChange={() => toggleRule('rsi')} />}
+                                label={<Typography variant="caption">RSI</Typography>}
+                            />
+                            <FormControlLabel
+                                control={<Checkbox size="small" checked={selectedRules.includes('macd')} onChange={() => toggleRule('macd')} />}
+                                label={<Typography variant="caption">MACD</Typography>}
+                            />
+                            <FormControlLabel
+                                control={<Checkbox size="small" checked={selectedRules.includes('resistance')} onChange={() => toggleRule('resistance')} />}
+                                label={<Typography variant="caption">Levels (Price Action)</Typography>}
+                            />
+                            <FormControlLabel
+                                control={<Checkbox size="small" checked={selectedRules.includes('breakout')} onChange={() => toggleRule('breakout')} />}
+                                label={<Typography variant="caption">Breakout (Price Action)</Typography>}
+                            />
+                        </FormGroup>
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1, fontStyle: 'italic' }}>
+                            * Uncheck a rule to exclude it from the Gate logic.
+                        </Typography>
+                    </AccordionDetails>
+                </Accordion>
+
+                {/* Active Trade Monitor */}
+                {activeTrade && (
+                    <Box sx={{ mb: 4 }}>
+                        <TradeMonitor
+                            tradeId={activeTrade.id}
+                            direction={activeTrade.direction}
+                            slLevel={activeTrade.stopLoss}
+                            entryPrice={activeTrade.niftyEntryPrice!} // NIFTY entry price
+                            target={activeTrade.target}
+                            onExit={handleExitTrade}
+                        />
+                    </Box>
+                )}
+
                 {/* Mode Toggle */}
                 <Box sx={{
                     display: 'flex',
@@ -313,7 +428,7 @@ const TradingGate = () => {
                         📋 Rules Checklist
                     </Typography>
                     <Divider sx={{ mb: 1 }} />
-                    {Object.entries(data.rules).map(([key, rule]) => {
+                    {filteredRulesEntries.map(([key, rule]) => {
                         // ✅ Split resistance into two rows when LOCKED
                         if (key === 'resistance' && !data.direction) {
                             return (
@@ -373,7 +488,7 @@ const TradingGate = () => {
 
                 {/* Trade Setup (only shows when OPEN) */}
                 <TradeSetup data={data} />
-                {data.status === 'OPEN' && (
+                {data.status === 'OPEN' && !activeTrade && (
                     <>
                         <Button
                             fullWidth

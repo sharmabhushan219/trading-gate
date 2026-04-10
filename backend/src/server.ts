@@ -2,36 +2,43 @@ import Hapi from '@hapi/hapi';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { randomUUID as generateId } from 'crypto';
 import angelService from './services/angel/angel.service.js';
 import { evaluateGate } from './services/rules/rules.engine.js';
 import orderService from './services/angel/order.service.js';
 import { calculateEMA, calculateMACD } from './services/indicators/macd.service.js';
 import { calculateRSI } from './services/indicators/rsi.service.js';
 
-// In-memory paper trades store
-interface PaperTrade {
-  id: string
-  direction: 'LONG' | 'SHORT'
-  symbol: string
-  entryPrice: number
-  stopLoss: number
-  target: number
-  quantity: number
-  timestamp: string
-  status: 'OPEN' | 'CLOSED'
-  exitPrice?: number
-  pnl?: number
+// In-memory trades store
+interface Trade {
+  id: string;
+  direction: 'LONG' | 'SHORT';
+  symbol: string;
+  entryPrice: number;
+  stopLoss: number;
+  target: number;
+  quantity: number;
+  timestamp: string;
+  status: 'OPEN' | 'CLOSED';
+  isPaper: boolean;
+  exitPrice?: number;
+  pnl?: number;
+  token?: string;
+  stopLossPrice?: number; // Add this field
+  niftyEntryPrice?: number;
 }
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const TRADES_FILE = path.join(__dirname, '../trades.json');
 
-const loadTrades = (): PaperTrade[] => {
+const loadTrades = (): Trade[] => {
   try {
     if (fs.existsSync(TRADES_FILE)) {
       const data = fs.readFileSync(TRADES_FILE, 'utf8');
-      return JSON.parse(data);
+      // BACKWARDS COMPATIBILITY
+      const trades = JSON.parse(data);
+      return trades.map((t: any) => ({ ...t, isPaper: t.isPaper ?? true }));
     }
   } catch (error) {
     console.error('Error loading trades:', error);
@@ -39,7 +46,7 @@ const loadTrades = (): PaperTrade[] => {
   return [];
 };
 
-const saveTrades = (trades: PaperTrade[]) => {
+const saveTrades = (trades: Trade[]) => {
   try {
     fs.writeFileSync(TRADES_FILE, JSON.stringify(trades, null, 2));
   } catch (error) {
@@ -47,7 +54,7 @@ const saveTrades = (trades: PaperTrade[]) => {
   }
 };
 
-const paperTrades: PaperTrade[] = loadTrades();
+const trades: Trade[] = loadTrades();
 
 const formatDate = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -129,67 +136,131 @@ hapiServer.route({
 
     // Find OTM strike
     const strike = await orderService.findOTMStrike(direction, currentPrice)
+    const entryPrice = await angelService.getQuoteForSymbol(strike.token)
 
-    if (isPaper) {
-      // 📝 Paper trade — no real order
-      const trade: PaperTrade = {
-        id: Date.now().toString(),
-        direction,
-        symbol: strike.symbol,
-        entryPrice: currentPrice,
-        stopLoss,
-        target,
-        quantity: strike.lotsize,
-        timestamp: new Date().toISOString(),
-        status: 'OPEN'
-      }
-      paperTrades.push(trade)
-      return { 
-        success: true, 
-        isPaper: true,
-        trade,
-        strike,
-        message: `📝 Paper trade logged: ${strike.symbol}`
-      }
+    const trade: Trade = {
+      id: generateId(),
+      direction,
+      symbol: strike.symbol,
+      entryPrice: entryPrice,
+      stopLoss,
+      target,
+      quantity: strike.lotsize,
+      timestamp: new Date().toISOString(),
+      status: 'OPEN',
+      isPaper,
+      token: strike.token,
+      niftyEntryPrice: currentPrice,
+      stopLossPrice: stopLoss, // Store the stop loss price
     }
 
-    // 💰 Real trade
-    const order = await orderService.placeOrder({
-      token: strike.token,
-      symbol: strike.symbol,
-      quantity: strike.lotsize,
-      orderType: 'BUY',
-    })
+    if (!isPaper) {
+      try {
+        // 💰 Real trade
+        const order = await orderService.placeOrder({
+          token: strike.token,
+          symbol: strike.symbol,
+          quantity: strike.lotsize,
+          orderType: 'BUY',
+        })
+      } catch (error: any) {
+        console.error('❌ Real trade execution failed:', error)
+        return { success: false, message: `Execution failed: ${error.message || 'API Error'}` }
+      }
+    }
+    
+    trades.push(trade)
+    saveTrades(trades);
 
-    return { success: true, isPaper: false, order, strike }
+    return { 
+      success: true, 
+      isPaper,
+      trade,
+      strike,
+      message: `📝 ${isPaper ? 'Paper' : 'Real'} trade logged: ${strike.symbol}`
+    }
   }
 })
 
-// Get paper trades
+// Get trades
 hapiServer.route({
   method: 'GET',
-  path: '/api/paper-trades',
-  handler: () => paperTrades
+  path: '/api/trades',
+  handler: async () => {
+    return Promise.all(
+      trades.map(async (trade) => {
+        if (trade.status === 'OPEN' && trade.token) {
+          try {
+            const livePrice = await angelService.getQuoteForSymbol(trade.token);
+            // Because you buy options (CE for Long, PE for Short), PnL is always (live - entry) * qty
+            const livePnl = (livePrice - trade.entryPrice) * trade.quantity;
+            return { ...trade, livePrice, livePnl };
+          } catch (error) {
+            return trade;
+          }
+        }
+        return trade;
+      })
+    );
+  }
 })
 
-// Close paper trade
+const getExpiryFromSymbol = (symbol: string): Date | null => {
+  const monthMap: { [key:string]: number } = {
+    JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5,
+    JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11
+  };
+  // e.g. NIFTY28MAR2422500CE
+  const match = symbol.match(/NIFTY(\d{2})([A-Z]{3})(\d{2})/);
+
+  if (!match) return null;
+
+  const day = parseInt(match[1], 10);
+  const monthStr = match[2];
+  const year = parseInt('20' + match[3], 10);
+  const month = monthMap[monthStr];
+
+  if (isNaN(day) || isNaN(year) || month === undefined) {
+    return null;
+  }
+  const expiry = new Date(year, month, day);
+  expiry.setHours(23, 59, 59, 999); // Set to end of day
+  return expiry;
+};
+
+// Close trade
 hapiServer.route({
   method: 'POST',
-  path: '/api/paper-trades/{id}/close',
+  path: '/api/trades/{id}/close',
   handler: async (request) => {
     const { id } = request.params
-    const { exitPrice } = request.payload as { exitPrice: number }
     
-    const trade = paperTrades.find(t => t.id === id)
+    const trade = trades.find(t => t.id === id)
     if (!trade) return { success: false, message: 'Trade not found' }
+
+    if (!trade.token) {
+      return { success: false, message: 'This trade is from an old version and cannot be closed automatically.' }
+    }
+
+    let exitPrice = 0;
+    const expiryDate = getExpiryFromSymbol(trade.symbol);
+    const now = new Date();
+
+    if (expiryDate && now > expiryDate) {
+      console.log(`Trade symbol ${trade.symbol} has expired. Setting exit price to 0.`);
+    } else {
+      exitPrice = await angelService.getQuoteForSymbol(trade.token);
+    }
+    
+    // For real trades, we'd check the actual order status
+    // For paper trades, this is sufficient
 
     trade.status = 'CLOSED'
     trade.exitPrice = exitPrice
-    trade.pnl = trade.direction === 'LONG'
-      ? (exitPrice - trade.entryPrice) * trade.quantity
-      : (trade.entryPrice - exitPrice) * trade.quantity
+    // Option buying PnL is always (Exit - Entry) * Quantity, regardless of CE or PE
+    trade.pnl = (exitPrice - trade.entryPrice) * trade.quantity
 
-    saveTrades(paperTrades)
+    saveTrades(trades)
     return { success: true, trade }
   }
 })

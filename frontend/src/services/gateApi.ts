@@ -26,7 +26,8 @@ export interface GateResponse {
   target: number | null
 }
 
-export const fetchGateStatus = async (): Promise<GateResponse> => {
-  const response = await api.get('/api/gate')
+export const fetchGateStatus = async (selectedRules?: string[]): Promise<GateResponse> => {
+  const params = selectedRules?.length ? { rules: selectedRules.join(',') } : undefined
+  const response = await api.get('/api/gate', { params })
   return response.data
 }

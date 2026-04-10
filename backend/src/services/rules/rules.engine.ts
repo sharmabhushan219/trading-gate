@@ -37,7 +37,7 @@ export function evaluateGate(candles: Candle[]): GateResult {
                 rsi: { passed: false, message: 'Not enough data' },
                 macd: { passed: false, message: 'Not enough data' },
                 resistance: { passed: false, message: 'Not enough data' },
-                breakout: { passed: false, message: 'Not enough data' },
+                breakout: { passed: true, message: 'Not enough data' },
             },
             resistance: null,
             support: null,
@@ -67,8 +67,8 @@ export function evaluateGate(candles: Candle[]): GateResult {
     const support = Math.min(...recentLows);
     // Rule 5 — Breakout: did the latest candle CLOSE above resistance?
     // For SHORT: did it close BELOW support?
-    const breakoutLong = latest.close > resistance && previous.close <= resistance;
-    const breakoutShort = latest.close < support && previous.close >= support;
+    let breakoutLong = latest.close > resistance && previous.close <= resistance;
+    let breakoutShort = latest.close < support && previous.close >= support;
     // Determine direction — all 3 indicators must agree
     // Determine gate status:
     //   OPEN   → all 5 rules pass
@@ -76,12 +76,20 @@ export function evaluateGate(candles: Candle[]): GateResult {
     //   LOCKED → indicators don't agree
     const indicatorsAgreeLong = rsiSignal === 'LONG' && macdSignal === 'LONG' && latest.close > ema20[ema20.length - 1];
     const indicatorsAgreeShort = rsiSignal === 'SHORT' && macdSignal === 'SHORT' && latest.close < ema20[ema20.length - 1];
-    const direction = indicatorsAgreeLong ? 'LONG' : indicatorsAgreeShort ? 'SHORT' : null;
-    const trendRule = { passed: direction !== null, message: direction ? `Trend is ${direction}` : 'No clear trend' };
+    
+    let direction: Direction | null = indicatorsAgreeLong ? 'LONG' : (indicatorsAgreeShort ? 'SHORT' : null);
+
+    // ==========================================
+    // 🛠️ UNCOMMENT THE TWO LINES BELOW TO FORCE GATE OPEN FOR TESTING
+    // direction = 'LONG';
+    // breakoutLong = true;
+    // ==========================================
+
+    const trendRule =  { passed: direction !== null, message: direction ? `Trend is ${direction}` : 'No clear trend' };
     const rsiRule = { passed: rsiSignal !== 'NEUTRAL', message: `RSI signal is ${rsiSignal}` };
     const macdRule = { passed: macdSignal !== 'NEUTRAL', message: `MACD signal is ${macdSignal}` };
     const resistanceRule: RuleResult = {
-        passed: true,
+        passed: direction !== null,
         message: direction === 'SHORT'
             ? `Support at ${support.toFixed(2)}`
             : direction === 'LONG'
@@ -124,7 +132,7 @@ export function evaluateGate(candles: Candle[]): GateResult {
         status,
         direction,
         rules: {
-            trend: trendRule,
+            trend:  trendRule,
             rsi: rsiRule,
             macd: macdRule,
             resistance: resistanceRule,

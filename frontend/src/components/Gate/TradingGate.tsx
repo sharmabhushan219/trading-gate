@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import BarChartIcon from '@mui/icons-material/BarChart'
 import { useNavigate } from 'react-router-dom'
-import { fetchGateStatus } from '../../services/gateApi'
+import { apiBaseUrl, fetchGateStatus } from '../../services/gateApi'
 import type { GateResponse } from '../../services/gateApi'
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect } from 'react'
 import {
     Button, Dialog, DialogTitle, DialogContent, DialogActions, Switch,
     Accordion, AccordionSummary, AccordionDetails, FormGroup, FormControlLabel, Checkbox
@@ -141,8 +141,7 @@ const TradingGate = () => {
     useEffect(() => {
         const checkForOpenTrade = async () => {
             try {
-                const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001'
-                const response = await fetch(`${apiUrl}/api/trades`)
+                const response = await fetch(`${apiBaseUrl}/api/trades`)
                 const trades = await response.json()
                 const openTrade = trades.find((t: any) => t.status === 'OPEN')
                 setActiveTrade(openTrade || null)
@@ -187,8 +186,7 @@ const TradingGate = () => {
     const handleExitTrade = async () => {
         if (!activeTrade) return
         try {
-            const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001'
-            await fetch(`${apiUrl}/api/trades/${activeTrade.id}/close`, { method: 'POST' })
+            await fetch(`${apiBaseUrl}/api/trades/${activeTrade.id}/close`, { method: 'POST' })
             setActiveTrade(null) // Return to gate screen
         } catch (err) {
             console.error("Failed to close trade", err)
@@ -236,13 +234,11 @@ const TradingGate = () => {
     const totalRules = filteredRulesEntries.length
 
     const config = gateConfig[data.status]
-    const lastUpdated = new Date(dataUpdatedAt).toLocaleTimeString('en-IN')
 
     const handleTrade = async () => {
         setIsPlacing(true)
         try {
-            const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-            const response = await fetch(`${apiUrl}/api/trade`, {
+            const response = await fetch(`${apiBaseUrl}/api/trade`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({

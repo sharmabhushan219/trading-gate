@@ -1,5 +1,8 @@
-/.env
+.env
 node_modules
+build
 dist
 logs
-EOF
+*.log
+error.log
+tsconfig.tsbuildinfo

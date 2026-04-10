@@ -2,10 +2,13 @@
   "name": "backend",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "build/backend/index.js",
   "type": "module",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "tsc -b",
+    "start": "node build/backend/index.js",
+    "dev": "tsx watch src/index.ts",
+    "start:dev": "npm run dev"
   },
   "keywords": [],
   "author": "",
@@ -19,6 +22,7 @@
     "joi": "^18.0.2",
     "jsonwebtoken": "^9.0.3",
     "mysql2": "^3.20.0",
+    "public-ip": "^4.0.2",
     "sequelize": "^6.37.8",
     "smartapi-javascript": "^1.0.27",
     "speakeasy": "^2.0.0",

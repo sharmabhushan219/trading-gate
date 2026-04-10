@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import axios from 'axios'
 import { Box, Paper, Typography, Button, Alert } from '@mui/material'
 import { useAlertSound } from '../../hooks/useAlertSound'
+import { apiBaseUrl } from '../../services/gateApi'
 
 interface TradeMonitorProps {
   direction: 'LONG' | 'SHORT'
@@ -25,7 +26,7 @@ const TradeMonitor: React.FC<TradeMonitorProps> = ({
   const [targetHit, setTargetHit] = useState(false)
   const [pnl, setPnl] = useState<number>(0) // Add state variable for PnL
   const { playAlert } = useAlertSound()
-  const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001'
+  const apiUrl = apiBaseUrl
 
   // 1. Fetch live price every 15 seconds
   useEffect(() => {

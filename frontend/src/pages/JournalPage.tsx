@@ -6,9 +6,10 @@ import {
     Button, Chip, Alert, ToggleButton, ToggleButtonGroup
 } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
+import { apiBaseUrl } from '../services/gateApi';
 
 const fetchTrades = async () => {
-    const res = await axios.get('http://localhost:3001/api/trades');
+    const res = await axios.get(`${apiBaseUrl}/api/trades`);
     return res.data;
 }
 
@@ -26,7 +27,7 @@ const JournalPage = () => {
     const closeTrade = useMutation({
         mutationFn: async ({ id }: { id: string }) => {
             const res = await axios.post(
-                `http://localhost:3001/api/trades/${id}/close`
+                `${apiBaseUrl}/api/trades/${id}/close`
             );
             return res.data;
         },
@@ -58,6 +59,7 @@ const JournalPage = () => {
                     exclusive
                     onChange={(e, value) => {
                         if (value !== null) {
+                            console.log(e);
                             setShowPaper(value === 'paper');
                         }
                     }}

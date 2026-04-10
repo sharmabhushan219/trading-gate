@@ -3,10 +3,10 @@ import axios from 'axios'
 import { Container, Typography, Button, Box, Alert } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import NiftyChart from '../components/Charts/NiftyChart'
+import { apiBaseUrl } from '../services/gateApi'
 
 const fetchChartData = async () => {
-    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001';
-    const res = await axios.get(`${apiUrl}/api/chart`)
+    const res = await axios.get(`${apiBaseUrl}/api/chart`)
     return res.data
 }
 

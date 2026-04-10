@@ -1,5 +1,6 @@
 import Hapi from '@hapi/hapi';
 import fs from 'fs';
+import { promises as fsPromises } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { randomUUID as generateId } from 'crypto';
@@ -30,7 +31,54 @@ interface Trade {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const TRADES_FILE = path.join(__dirname, '../trades.json');
+
+const resolveExistingPath = (...candidatePaths: string[]) => {
+  for (const candidatePath of candidatePaths) {
+    const resolvedPath = path.resolve(__dirname, candidatePath);
+    if (fs.existsSync(resolvedPath)) {
+      return resolvedPath;
+    }
+  }
+
+  return path.resolve(__dirname, candidatePaths[0]);
+};
+
+const TRADES_FILE = resolveExistingPath('../trades.json', '../../trades.json');
+const FRONTEND_DIST_DIR = resolveExistingPath('../../frontend/dist', '../../../frontend/dist');
+const FRONTEND_INDEX_FILE = path.join(FRONTEND_DIST_DIR, 'index.html');
+const MIME_TYPES: Record<string, string> = {
+  '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.ico': 'image/x-icon',
+  '.jpeg': 'image/jpeg',
+  '.jpg': 'image/jpeg',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+};
+
+const frontendBuildExists = () =>
+  fs.existsSync(FRONTEND_DIST_DIR) && fs.existsSync(FRONTEND_INDEX_FILE);
+
+const resolveFrontendAsset = (requestedPath: string) => {
+  const normalizedPath = requestedPath.replace(/^\/+/, '') || 'index.html';
+  const candidatePath = path.resolve(FRONTEND_DIST_DIR, normalizedPath);
+  const relativePath = path.relative(FRONTEND_DIST_DIR, candidatePath);
+
+  if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
+    return FRONTEND_INDEX_FILE;
+  }
+
+  if (fs.existsSync(candidatePath) && fs.statSync(candidatePath).isFile()) {
+    return candidatePath;
+  }
+
+  return FRONTEND_INDEX_FILE;
+};
+
+const getMimeType = (filePath: string) =>
+  MIME_TYPES[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream';
 
 const loadTrades = (): Trade[] => {
   try {
@@ -77,7 +125,7 @@ const getCandlesForAnalysis = async () => {
 
 const hapiServer = Hapi.server({
   port: process.env.PORT ?? 3001,
-  host: 'localhost',
+  host: process.env.HOST ?? '0.0.0.0',
   routes: {
     cors: { origin: ['*'] }
   }
@@ -314,14 +362,39 @@ hapiServer.route({
     }
   }
 });
+
+hapiServer.route({
+  method: 'GET',
+  path: '/{param*}',
+  handler: async (request, h) => {
+    if (!frontendBuildExists()) {
+      return h.response({
+        status: 'ok',
+        message: 'Frontend build not found. Build the frontend to serve it from the backend.',
+      }).code(404);
+    }
+
+    const assetPath = resolveFrontendAsset(request.params.param ?? '');
+    const fileContents = await fsPromises.readFile(assetPath);
+
+    return h.response(fileContents).type(getMimeType(assetPath));
+  }
+});
+
 export async function startServer() {
   try {
-    await angelService.login();
-    console.log('✅ AngelOne connected');
     await hapiServer.start();
     console.log(`🚀 Server running on port ${process.env.PORT ?? 3001}`);
   } catch (error) {
     console.error('❌ Failed to start server:', error);
     process.exit(1);
   }
+
+  void angelService.login()
+    .then(() => {
+      console.log('✅ AngelOne connected');
+    })
+    .catch((error) => {
+      console.warn('⚠️ AngelOne login failed. API routes that need broker access may be unavailable.', error);
+    });
 }

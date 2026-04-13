@@ -3,14 +3,26 @@ import fs from 'fs';
 import { promises as fsPromises } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { randomUUID as generateId } from 'crypto';
+import { randomUUID as generateId, timingSafeEqual } from 'crypto';
+import bcrypt from 'bcrypt';
+import jwt, { type JwtPayload } from 'jsonwebtoken';
 import angelService from './services/angel/angel.service.js';
-import { evaluateGate } from './services/rules/rules.engine.js';
+import {
+  evaluateGate,
+  type Direction,
+  type RuleName,
+} from './services/rules/rules.engine.js';
+import {
+  applyOutcomeLearning,
+  classifyOutcome,
+  createTradeLearningSnapshot,
+} from './services/rules/outcome-learning.service.js';
 import orderService from './services/angel/order.service.js';
 import { calculateEMA, calculateMACD } from './services/indicators/macd.service.js';
 import { calculateRSI } from './services/indicators/rsi.service.js';
 import { connectDatabase } from './lib/database.js';
 import TradeModel from './models/trade.model.js';
+import TradeLearningModel from './models/trade-learning.model.js';
 
 interface Trade {
   id: string;
@@ -29,6 +41,8 @@ interface Trade {
   stopLossPrice?: number; // Add this field
   niftyEntryPrice?: number;
 }
+
+const VALID_RULES: RuleName[] = ['trend', 'rsi', 'macd', 'resistance', 'breakout'];
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -58,6 +72,21 @@ const MIME_TYPES: Record<string, string> = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
 };
+const AUTH_TOKEN_TTL = '12h';
+const AUTH_LOGIN_PATH = '/api/auth/login';
+
+interface AuthenticatedUser {
+  username: string;
+}
+
+interface LoginPayload {
+  username?: string;
+  password?: string;
+}
+
+interface DashboardJwtPayload extends JwtPayload {
+  sub: string;
+}
 
 const frontendBuildExists = () =>
   fs.existsSync(FRONTEND_DIST_DIR) && fs.existsSync(FRONTEND_INDEX_FILE);
@@ -148,11 +177,232 @@ const getCandlesForAnalysis = async () => {
   return candles;
 }
 
+const parseSelectedRules = (input: unknown): RuleName[] | undefined => {
+  if (typeof input !== 'string') {
+    return undefined;
+  }
+
+  const parsed = input
+    .split(',')
+    .map(rule => rule.trim())
+    .filter((rule): rule is RuleName => VALID_RULES.includes(rule as RuleName));
+
+  return parsed.length > 0 ? parsed : undefined;
+};
+
+const loadLearningSnapshots = async () => {
+  const snapshots = await TradeLearningModel.findAll({
+    order: [['createdAt', 'DESC']],
+    limit: 250,
+  });
+
+  return snapshots.map(snapshot => ({
+    tradeId: snapshot.tradeId,
+    direction: snapshot.direction,
+    trendStrength: snapshot.trendStrength,
+    rsiStrength: snapshot.rsiStrength,
+    macdStrength: snapshot.macdStrength,
+    levelPressure: snapshot.levelPressure,
+    breakoutStrength: snapshot.breakoutStrength,
+    volatilityCompression: snapshot.volatilityCompression,
+    rangeExpansion: snapshot.rangeExpansion,
+    volumeSpike: snapshot.volumeSpike,
+    candleBodyStrength: snapshot.candleBodyStrength,
+    sharpMoveProbability: snapshot.sharpMoveProbability,
+    directionConfidence: snapshot.directionConfidence,
+    outcome: snapshot.outcome,
+    pnl: snapshot.pnl ?? null,
+  }));
+};
+
+const evaluateGateWithLearning = async (candles: Awaited<ReturnType<typeof getCandlesForAnalysis>>, selectedRules?: RuleName[]) => {
+  const baseGate = evaluateGate(candles, { selectedRules });
+  const learningSnapshots = await loadLearningSnapshots();
+  return applyOutcomeLearning(baseGate, learningSnapshots);
+};
+
+const getJwtSecret = () => process.env.JWT_SECRET?.trim() ?? '';
+
+const getDashboardCredentials = () => ({
+  username: process.env.DASHBOARD_USERNAME?.trim() ?? '',
+  password: process.env.DASHBOARD_PASSWORD ?? '',
+  passwordHash: process.env.DASHBOARD_PASSWORD_HASH?.trim() ?? '',
+});
+
+const isDashboardAuthConfigured = () => {
+  const { username, password, passwordHash } = getDashboardCredentials();
+  return Boolean(getJwtSecret() && username && (password || passwordHash));
+};
+
+const getDashboardAuthConfigError = () => {
+  if (!getJwtSecret()) {
+    return 'JWT_SECRET is missing.';
+  }
+
+  const { username, password, passwordHash } = getDashboardCredentials();
+  if (!username || (!password && !passwordHash)) {
+    return 'DASHBOARD_USERNAME and DASHBOARD_PASSWORD or DASHBOARD_PASSWORD_HASH must be set.';
+  }
+
+  return null;
+};
+
+const safeEqual = (left: string, right: string) => {
+  const leftBuffer = Buffer.from(left);
+  const rightBuffer = Buffer.from(right);
+
+  if (leftBuffer.length !== rightBuffer.length) {
+    return false;
+  }
+
+  return timingSafeEqual(leftBuffer, rightBuffer);
+};
+
+const validateDashboardPassword = async (candidatePassword: string) => {
+  const { password, passwordHash } = getDashboardCredentials();
+
+  if (passwordHash) {
+    return bcrypt.compare(candidatePassword, passwordHash);
+  }
+
+  return safeEqual(candidatePassword, password);
+};
+
+const authenticateDashboardUser = async (payload: LoginPayload): Promise<AuthenticatedUser | null> => {
+  const username = payload.username?.trim() ?? '';
+  const password = payload.password ?? '';
+  const configuredCredentials = getDashboardCredentials();
+
+  if (!username || !password) {
+    return null;
+  }
+
+  if (!safeEqual(username, configuredCredentials.username)) {
+    return null;
+  }
+
+  const passwordMatches = await validateDashboardPassword(password);
+  if (!passwordMatches) {
+    return null;
+  }
+
+  return { username: configuredCredentials.username };
+};
+
+const createDashboardToken = (user: AuthenticatedUser) =>
+  jwt.sign({ sub: user.username }, getJwtSecret(), { expiresIn: AUTH_TOKEN_TTL });
+
+const verifyDashboardToken = (token: string): AuthenticatedUser => {
+  const decoded = jwt.verify(token, getJwtSecret());
+
+  if (typeof decoded === 'string' || typeof (decoded as DashboardJwtPayload).sub !== 'string') {
+    throw new Error('Invalid token payload');
+  }
+
+  return { username: (decoded as DashboardJwtPayload).sub };
+};
+
+const extractBearerToken = (authorizationHeader?: string | string[]) => {
+  if (!authorizationHeader) {
+    return null;
+  }
+
+  if (Array.isArray(authorizationHeader)) {
+    return extractBearerToken(authorizationHeader[0]);
+  }
+
+  const [scheme, token] = authorizationHeader.split(' ');
+  if (scheme?.toLowerCase() !== 'bearer' || !token) {
+    return null;
+  }
+
+  return token;
+};
+
+const unauthorizedResponse = (message: string, h: Hapi.ResponseToolkit) =>
+  h.response({ success: false, message }).code(401).takeover();
+
 const hapiServer = Hapi.server({
   port: process.env.PORT ?? 3001,
   host: process.env.HOST ?? '0.0.0.0',
   routes: {
-    cors: { origin: ['*'] }
+    cors: {
+      origin: ['*'],
+      additionalHeaders: ['authorization'],
+    }
+  }
+});
+
+hapiServer.ext('onPreHandler', (request, h) => {
+  if (request.method === 'options') {
+    return h.continue;
+  }
+
+  if (!request.path.startsWith('/api/') || request.path === AUTH_LOGIN_PATH) {
+    return h.continue;
+  }
+
+  const configError = getDashboardAuthConfigError();
+  if (configError) {
+    return h.response({
+      success: false,
+      message: `Dashboard auth is not configured. ${configError}`,
+    }).code(503).takeover();
+  }
+
+  const token = extractBearerToken(request.headers.authorization);
+  if (!token) {
+    return unauthorizedResponse('Login required.', h);
+  }
+
+  try {
+    verifyDashboardToken(token);
+    return h.continue;
+  } catch (error) {
+    return unauthorizedResponse('Your session is invalid or has expired. Please log in again.', h);
+  }
+});
+
+hapiServer.route({
+  method: 'POST',
+  path: AUTH_LOGIN_PATH,
+  handler: async (request, h) => {
+    const configError = getDashboardAuthConfigError();
+    if (configError) {
+      return h.response({
+        success: false,
+        message: `Dashboard auth is not configured. ${configError}`,
+      }).code(503);
+    }
+
+    const user = await authenticateDashboardUser(request.payload as LoginPayload);
+    if (!user) {
+      return h.response({
+        success: false,
+        message: 'Invalid username or password.',
+      }).code(401);
+    }
+
+    return {
+      success: true,
+      token: createDashboardToken(user),
+      expiresIn: AUTH_TOKEN_TTL,
+      user,
+    };
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/auth/session',
+  handler: (request) => {
+    const token = extractBearerToken(request.headers.authorization);
+    const user = verifyDashboardToken(token!);
+
+    return {
+      authenticated: true,
+      user,
+    };
   }
 });
 
@@ -174,13 +424,14 @@ hapiServer.route({
 hapiServer.route({
   method: 'GET',
   path: '/api/gate',
-  handler: async () => {
+  handler: async (request) => {
     try {
+      const selectedRules = parseSelectedRules((request.query as { rules?: string }).rules);
       const candles = await getCandlesForAnalysis() // 👈 shared
       if (!candles || candles.length === 0) {
         return { success: false, status: 'LOCKED', message: 'No candle data available' };
       }
-      return evaluateGate(candles);
+      return evaluateGateWithLearning(candles, selectedRules);
     } catch (error) {
       console.error('❌ Error in /api/gate:', error);
       return { success: false, status: 'LOCKED', message: `Analysis failed: ${error instanceof Error ? error.message : 'Unknown error'}` };
@@ -192,12 +443,13 @@ hapiServer.route({
   method: 'POST',
   path: '/api/trade',
   handler: async (request) => {
-    const { direction, currentPrice, stopLoss, target, isPaper } = request.payload as {
-      direction: 'LONG' | 'SHORT'
+    const { direction, currentPrice, stopLoss, target, isPaper, selectedRules } = request.payload as {
+      direction: Direction
       currentPrice: number
       stopLoss: number
       target: number
       isPaper: boolean
+      selectedRules?: RuleName[]
     }
 
     // Market hours check
@@ -205,6 +457,19 @@ hapiServer.route({
     const totalMinutes = now.getHours() * 60 + now.getMinutes()
     if (totalMinutes < 555 || totalMinutes > 930) {
       return { success: false, message: '⛔ Market is closed!' }
+    }
+
+    const candles = await getCandlesForAnalysis();
+    const gate = await evaluateGateWithLearning(candles, selectedRules);
+
+    if (gate.status !== 'OPEN' || gate.direction !== direction) {
+      return {
+        success: false,
+        message: gate.direction
+          ? `Setup changed. Gate is now ${gate.status} for ${gate.direction}.`
+          : `Setup changed. Gate is now ${gate.status}.`,
+        gate,
+      };
     }
 
     // Find OTM strike
@@ -243,12 +508,18 @@ hapiServer.route({
     }
     
     await TradeModel.create(trade);
+    try {
+      await TradeLearningModel.create(createTradeLearningSnapshot(gate, trade.id, direction));
+    } catch (error) {
+      console.warn('⚠️ Failed to persist learning snapshot for trade', trade.id, error);
+    }
 
     return { 
       success: true, 
       isPaper,
       trade,
       strike,
+      gate,
       message: `📝 ${isPaper ? 'Paper' : 'Real'} trade logged: ${strike.symbol}`
     }
   }
@@ -339,6 +610,12 @@ hapiServer.route({
     trade.pnl = (exitPrice - trade.entryPrice) * trade.quantity
 
     await trade.save();
+    const learningSnapshot = await TradeLearningModel.findByPk(id);
+    if (learningSnapshot) {
+      learningSnapshot.pnl = trade.pnl;
+      learningSnapshot.outcome = classifyOutcome(trade.pnl);
+      await learningSnapshot.save();
+    }
     return { success: true, trade: toTrade(trade) }
   }
 })
@@ -418,6 +695,9 @@ export async function startServer() {
     await bootstrapLegacyTrades();
     await hapiServer.start();
     console.log(`🚀 Server running on port ${process.env.PORT ?? 3001}`);
+    if (!isDashboardAuthConfigured()) {
+      console.warn('⚠️ Dashboard auth is not fully configured. Set DASHBOARD_USERNAME, DASHBOARD_PASSWORD or DASHBOARD_PASSWORD_HASH, and JWT_SECRET.');
+    }
   } catch (error) {
     console.error('❌ Failed to start server:', error);
     process.exit(1);

@@ -1,17 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
-import axios from 'axios'
 import { Container, Typography, Button, Box, Alert } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
+import LogoutIcon from '@mui/icons-material/Logout'
 import NiftyChart from '../components/Charts/NiftyChart'
-import { apiBaseUrl } from '../services/gateApi'
-
-const fetchChartData = async () => {
-    const res = await axios.get(`${apiBaseUrl}/api/chart`)
-    return res.data
-}
+import { fetchChartData } from '../services/gateApi'
+import { useAuth } from '../auth/AuthProvider'
 
 const ChartPage = () => {
     const navigate = useNavigate()
+    const { logout } = useAuth()
     const { data, isLoading, error } = useQuery({
         queryKey: ['chart'],
         queryFn: fetchChartData,
@@ -46,9 +43,14 @@ const ChartPage = () => {
 
     return (
         <Box sx={{ p: 3, minHeight: '100vh', bgcolor: '#0a0a0a' }}>
-            <Button onClick={() => navigate('/')} sx={{ mb: 2 }}>
-                ← Back to Gate
-            </Button>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
+                <Button onClick={() => navigate('/')}>
+                    ← Back to Gate
+                </Button>
+                <Button startIcon={<LogoutIcon />} onClick={logout}>
+                    Logout
+                </Button>
+            </Box>
             <Typography variant="h5" sx={{ mb: 3 }}>
                 NIFTY 50 — 15min Chart
             </Typography>

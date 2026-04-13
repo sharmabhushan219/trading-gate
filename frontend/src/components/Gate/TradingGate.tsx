@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import BarChartIcon from '@mui/icons-material/BarChart'
 import { useNavigate } from 'react-router-dom'
-import { apiBaseUrl, fetchGateStatus } from '../../services/gateApi'
-import type { GateResponse } from '../../services/gateApi'
+import { closeTrade, fetchGateStatus, fetchTrades, placeTrade } from '../../services/gateApi'
+import type { GateResponse, RuleName } from '../../services/gateApi'
 import { useState, useEffect } from 'react'
 import {
     Button, Dialog, DialogTitle, DialogContent, DialogActions, Switch,
@@ -21,6 +21,10 @@ import TradeMonitor from '../monitor/TradeMonitor'
 import BookIcon from '@mui/icons-material/Book'
 import SettingsIcon from '@mui/icons-material/Settings'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import PsychologyAltIcon from '@mui/icons-material/PsychologyAlt'
+import BoltIcon from '@mui/icons-material/Bolt'
+import LogoutIcon from '@mui/icons-material/Logout'
+import { useAuth } from '../../auth/AuthProvider'
 
 // Gate color config
 const gateConfig = {
@@ -85,8 +89,8 @@ const RuleRow = ({ label, result }: { label: string; result: { passed: boolean; 
 // Trade setup card
 const TradeSetup = ({ data }: { data: GateResponse }) => {
     if (data.status !== 'OPEN' || !data.entryPrice) return null
-    const risk = data.entryPrice - (data.stopLoss ?? 0)
-    const reward = (data.target ?? 0) - data.entryPrice
+    const risk = Math.abs(data.entryPrice - (data.stopLoss ?? 0))
+    const reward = Math.abs((data.target ?? 0) - data.entryPrice)
 
     return (
         <Paper sx={{
@@ -127,22 +131,144 @@ const TradeSetup = ({ data }: { data: GateResponse }) => {
     )
 }
 
+const PredictionPanel = ({ data }: { data: GateResponse }) => {
+    const forecastDirection = data.prediction.bias
+    const learning = data.prediction.learning
+
+    return (
+        <Paper sx={{ p: 3, mb: 3, border: '1px solid rgba(255,255,255,0.1)' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+                <PsychologyAltIcon sx={{ color: '#90caf9' }} />
+                <Typography variant="subtitle1" fontWeight={600}>
+                    Sharp Move Forecast
+                </Typography>
+            </Box>
+
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                {data.prediction.summary}
+            </Typography>
+
+            <Grid container spacing={2} sx={{ mb: 2.5 }}>
+                <Grid size={{ xs: 6, sm: 3 }}>
+                    <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: 'rgba(255,255,255,0.04)' }}>
+                        <Typography variant="caption" color="text.secondary">Move Chance</Typography>
+                        <Typography variant="h6" fontWeight={800} color="#ffd54f">
+                            {Math.round(data.prediction.sharpMoveProbability)}%
+                        </Typography>
+                    </Box>
+                </Grid>
+                <Grid size={{ xs: 6, sm: 3 }}>
+                    <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: 'rgba(255,255,255,0.04)' }}>
+                        <Typography variant="caption" color="text.secondary">Direction Confidence</Typography>
+                        <Typography variant="h6" fontWeight={800} color="#90caf9">
+                            {Math.round(data.prediction.directionConfidence)}%
+                        </Typography>
+                    </Box>
+                </Grid>
+                <Grid size={{ xs: 6, sm: 3 }}>
+                    <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: 'rgba(255,255,255,0.04)' }}>
+                        <Typography variant="caption" color="text.secondary">Forecast Bias</Typography>
+                        <Typography
+                            variant="h6"
+                            fontWeight={800}
+                            color={
+                                forecastDirection === 'LONG'
+                                    ? '#26a69a'
+                                    : forecastDirection === 'SHORT'
+                                        ? '#ef5350'
+                                        : 'text.primary'
+                            }
+                        >
+                            {forecastDirection ?? 'MIXED'}
+                        </Typography>
+                    </Box>
+                </Grid>
+                <Grid size={{ xs: 6, sm: 3 }}>
+                    <Box sx={{ p: 1.5, borderRadius: 2, bgcolor: 'rgba(255,255,255,0.04)' }}>
+                        <Typography variant="caption" color="text.secondary">Learning Mode</Typography>
+                        <Typography variant="h6" fontWeight={800} color="#ce93d8">
+                            {learning.status.replace('_', ' ')}
+                        </Typography>
+                    </Box>
+                </Grid>
+            </Grid>
+
+            <Box sx={{ mb: 2 }}>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.75 }}>
+                    <Typography variant="caption" color="text.secondary">Sharp move likelihood</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                        {Math.round(data.prediction.sharpMoveProbability)}%
+                    </Typography>
+                </Box>
+                <LinearProgress
+                    variant="determinate"
+                    value={data.prediction.sharpMoveProbability}
+                    sx={{
+                        height: 8,
+                        borderRadius: 999,
+                        bgcolor: 'rgba(255,255,255,0.08)',
+                        '& .MuiLinearProgress-bar': {
+                            bgcolor: '#ffd54f',
+                            borderRadius: 999,
+                        },
+                    }}
+                />
+            </Box>
+
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+                <Chip
+                    icon={<BoltIcon />}
+                    label={`Readiness: ${data.prediction.readiness}`}
+                    size="small"
+                    sx={{ bgcolor: 'rgba(255,213,79,0.14)', color: '#ffd54f' }}
+                />
+                <Chip
+                    label={`Samples: ${learning.sampleSize}`}
+                    size="small"
+                    sx={{ bgcolor: 'rgba(144,202,249,0.14)', color: '#90caf9' }}
+                />
+                <Chip
+                    label={learning.winRate === null ? 'Win rate: n/a' : `Win rate: ${Math.round(learning.winRate * 100)}%`}
+                    size="small"
+                    sx={{ bgcolor: 'rgba(38,166,154,0.14)', color: '#26a69a' }}
+                />
+                <Chip
+                    label={`Learning impact: ${learning.influencePercent >= 0 ? '+' : ''}${learning.influencePercent}%`}
+                    size="small"
+                    sx={{
+                        bgcolor: learning.influencePercent >= 0 ? 'rgba(38,166,154,0.14)' : 'rgba(239,83,80,0.14)',
+                        color: learning.influencePercent >= 0 ? '#26a69a' : '#ef5350',
+                    }}
+                />
+            </Box>
+
+            <Box>
+                {data.prediction.reasons.map(reason => (
+                    <Typography key={reason} variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
+                        • {reason}
+                    </Typography>
+                ))}
+            </Box>
+        </Paper>
+    )
+}
+
 const TradingGate = () => {
     const [confirmOpen, setConfirmOpen] = useState(false)
     const [isPlacing, setIsPlacing] = useState(false)
     const [tradeResult, setTradeResult] = useState<any>(null)
     const [isPaper, setIsPaper] = useState(true) // default to paper trading!
-    const [selectedRules, setSelectedRules] = useState<string[]>(['trend', 'rsi', 'macd', 'resistance', 'breakout'])
+    const [selectedRules, setSelectedRules] = useState<RuleName[]>(['trend', 'rsi', 'macd', 'resistance', 'breakout'])
     const [activeTrade, setActiveTrade] = useState<any>(null)
     const [isCheckingTrade, setIsCheckingTrade] = useState(true)
     const navigate = useNavigate()
+    const { logout, username } = useAuth()
 
     // Check for an open trade on mount
     useEffect(() => {
         const checkForOpenTrade = async () => {
             try {
-                const response = await fetch(`${apiBaseUrl}/api/trades`)
-                const trades = await response.json()
+                const trades = await fetchTrades()
                 const openTrade = trades.find((t: any) => t.status === 'OPEN')
                 setActiveTrade(openTrade || null)
             } catch (err) {
@@ -159,7 +285,7 @@ const TradingGate = () => {
         queryFn: () => fetchGateStatus(selectedRules),
     })
 
-    const toggleRule = (ruleId: string) => {
+    const toggleRule = (ruleId: RuleName) => {
         setSelectedRules(prev =>
             prev.includes(ruleId)
                 ? prev.filter(id => id !== ruleId)
@@ -186,7 +312,7 @@ const TradingGate = () => {
     const handleExitTrade = async () => {
         if (!activeTrade) return
         try {
-            await fetch(`${apiBaseUrl}/api/trades/${activeTrade.id}/close`, { method: 'POST' })
+            await closeTrade(activeTrade.id)
             setActiveTrade(null) // Return to gate screen
         } catch (err) {
             console.error("Failed to close trade", err)
@@ -197,6 +323,20 @@ const TradingGate = () => {
     // Extract the header so it shows up in both the Gate and Trade Monitor views
     const renderHeader = () => (
         <Box sx={{ mb: 4, textAlign: 'center' }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+                <Typography variant="caption" color="text.secondary">
+                    Signed in as {username}
+                </Typography>
+                <Button
+                    startIcon={<LogoutIcon />}
+                    onClick={logout}
+                    variant="text"
+                    size="small"
+                    color="inherit"
+                >
+                    Logout
+                </Button>
+            </Box>
             <Typography variant="h5" fontWeight={700} sx={{ letterSpacing: 2, color: 'text.secondary', mb: 0.5 }}>
                 NIFTY 50
             </Typography>
@@ -238,7 +378,9 @@ const TradingGate = () => {
         </Container>
     )
 
-    const filteredRulesEntries = Object.entries(data.rules).filter(([key]) => selectedRules.includes(key));
+    const rules = data.rules
+    const filteredRulesEntries = (Object.entries(rules) as Array<[RuleName, NonNullable<GateResponse['rules']>[RuleName]]>)
+        .filter(([key]) => selectedRules.includes(key));
     const rulesPassedCount = filteredRulesEntries.filter(([, r]) => r.passed).length
     const totalRules = filteredRulesEntries.length
 
@@ -247,19 +389,14 @@ const TradingGate = () => {
     const handleTrade = async () => {
         setIsPlacing(true)
         try {
-            const response = await fetch(`${apiBaseUrl}/api/trade`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    direction: data.direction,
-                    currentPrice: data.entryPrice,
-                    stopLoss: data.stopLoss,
-                    target: data.target,
-                    isPaper,
-                    stopLossPrice: data.stopLoss, // Add this field
-                })
+            const result = await placeTrade({
+                direction: data.direction!,
+                currentPrice: data.entryPrice!,
+                stopLoss: data.stopLoss!,
+                target: data.target!,
+                isPaper,
+                selectedRules,
             })
-            const result = await response.json()
             setTradeResult(result)
             if (result.success && result.trade) {
                 setActiveTrade(result.trade)
@@ -404,6 +541,19 @@ const TradingGate = () => {
                             }}
                         />
                     )}
+                    {!data.direction && data.prediction.bias && (
+                        <Chip
+                            icon={data.prediction.bias === 'LONG' ? <TrendingUpIcon /> : <TrendingDownIcon />}
+                            label={`Forecast ${data.prediction.bias}`}
+                            sx={{
+                                bgcolor: data.prediction.bias === 'LONG' ? 'rgba(38,166,154,0.12)' : 'rgba(239,83,80,0.12)',
+                                color: data.prediction.bias === 'LONG' ? '#26a69a' : '#ef5350',
+                                fontWeight: 700,
+                                border: `1px solid ${data.prediction.bias === 'LONG' ? 'rgba(38,166,154,0.35)' : 'rgba(239,83,80,0.35)'}`,
+                                mt: 1,
+                            }}
+                        />
+                    )}
 
                     {/* Progress bar */}
                     <Box sx={{ mt: 3 }}>
@@ -426,6 +576,8 @@ const TradingGate = () => {
                         />
                     </Box>
                 </Paper>
+
+                <PredictionPanel data={data} />
 
                 {/* Rules Checklist */}
                 <Paper sx={{ p: 3, mb: 3 }}>

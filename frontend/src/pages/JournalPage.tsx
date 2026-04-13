@@ -1,22 +1,19 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import axios from 'axios';
 import {
     Container, Typography, Paper, Box,
     Button, Chip, Alert, ToggleButton, ToggleButtonGroup
 } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
-import { apiBaseUrl } from '../services/gateApi';
-
-const fetchTrades = async () => {
-    const res = await axios.get(`${apiBaseUrl}/api/trades`);
-    return res.data;
-}
+import LogoutIcon from '@mui/icons-material/Logout';
+import { closeTrade as closeTradeRequest, fetchTrades } from '../services/gateApi';
+import { useAuth } from '../auth/AuthProvider';
 
 const JournalPage = () => {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
     const [showPaper, setShowPaper] = useState(true);
+    const { logout } = useAuth();
 
     const { data: trades = [], isLoading } = useQuery({
         queryKey: ['trades'],
@@ -26,10 +23,7 @@ const JournalPage = () => {
 
     const closeTrade = useMutation({
         mutationFn: async ({ id }: { id: string }) => {
-            const res = await axios.post(
-                `${apiBaseUrl}/api/trades/${id}/close`
-            );
-            return res.data;
+            return closeTradeRequest(id);
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['trades'] });
@@ -46,9 +40,14 @@ const JournalPage = () => {
 
     return (
         <Container maxWidth="md" sx={{ py: 4 }}>
-            <Button onClick={() => navigate('/')} sx={{ mb: 2 }}>
-                ← Back to Gate
-            </Button>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
+                <Button onClick={() => navigate('/')}>
+                    ← Back to Gate
+                </Button>
+                <Button startIcon={<LogoutIcon />} onClick={logout}>
+                    Logout
+                </Button>
+            </Box>
 
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
                 <Typography variant="h5" fontWeight={700}>

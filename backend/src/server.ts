@@ -577,6 +577,35 @@ const getExpiryFromSymbol = (symbol: string): Date | null => {
   return expiry;
 };
 
+// Update trade stop loss (for trailing stop)
+hapiServer.route({
+  method: 'PUT',
+  path: '/api/trades/{id}/stoploss',
+  handler: async (request) => {
+    const { id } = request.params
+    const { stopLoss } = request.payload as { stopLoss: number }
+
+    if (!stopLoss || typeof stopLoss !== 'number') {
+      return { success: false, message: 'Invalid stopLoss value' }
+    }
+
+    const trade = await TradeModel.findByPk(id)
+    if (!trade) return { success: false, message: 'Trade not found' }
+
+    // Only update if new stop loss is better (higher for LONG, lower for SHORT)
+    if (
+      (trade.direction === 'LONG' && stopLoss > trade.stopLoss) ||
+      (trade.direction === 'SHORT' && stopLoss < trade.stopLoss)
+    ) {
+      trade.stopLoss = stopLoss
+      await trade.save()
+      return { success: true, trade: toTrade(trade) }
+    }
+
+    return { success: true, message: 'Stop loss not updated (not better than current)', trade: toTrade(trade) }
+  }
+})
+
 // Close trade
 hapiServer.route({
   method: 'POST',

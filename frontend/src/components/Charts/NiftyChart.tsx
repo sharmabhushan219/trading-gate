@@ -32,10 +32,29 @@ const NiftyChart: React.FC<NiftyChartProps> = ({ candles, ema20, rsi, macd, resi
     const macdSignalSeriesRef = useRef<ISeriesApi<'Line'> | null>(null)
     const rsiChartRef = useRef<IChartApi | null>(null)
     const macdChartRef = useRef<IChartApi | null>(null)
+    const priceLineRef = useRef<any[]>([])
     
     // Effect 1 — create chart once
     useEffect(() => {
         if (!chartContainerRef.current) return
+
+        const handleResize = () => {
+            if (chartRef.current && chartContainerRef.current) {
+                chartRef.current.applyOptions({
+                    width: chartContainerRef.current.clientWidth
+                })
+            }
+            if (rsiChartRef.current && rsiContainerRef.current) {
+                rsiChartRef.current.applyOptions({
+                    width: rsiContainerRef.current.clientWidth
+                })
+            }
+            if (macdChartRef.current && macdContainerRef.current) {
+                macdChartRef.current.applyOptions({
+                    width: macdContainerRef.current.clientWidth
+                })
+            }
+        }
 
         const chart = createChart(chartContainerRef.current, {
             width: chartContainerRef.current.clientWidth,
@@ -51,6 +70,22 @@ const NiftyChart: React.FC<NiftyChartProps> = ({ candles, ema20, rsi, macd, resi
             timeScale: {
                 timeVisible: true,
                 secondsVisible: false,
+                lockVisibleTimeRangeOnResize: true,
+            },
+            localization: {
+                timeFormatter: (businessDayOrUTCTimestamp: any) => {
+                    const timestamp = businessDayOrUTCTimestamp as UTCTimestamp
+                    const date = new Date(timestamp * 1000)
+                    return date.toLocaleString('en-IN', {
+                        year: 'numeric',
+                        month: '2-digit',
+                        day: '2-digit',
+                        hour: '2-digit',
+                        hour12: false,
+                        minute: '2-digit',
+                        second: '2-digit',
+                    }).replace(/\//g, '-').replace(/,/g, '')
+                },
             },
         })
 
@@ -68,6 +103,21 @@ const NiftyChart: React.FC<NiftyChartProps> = ({ candles, ema20, rsi, macd, resi
                     horzLines: { color: 'rgba(255,255,255,0.05)' },
                 },
                 timeScale: { timeVisible: true, secondsVisible: false },
+                localization: {
+                    timeFormatter: (businessDayOrUTCTimestamp: any) => {
+                        const timestamp = businessDayOrUTCTimestamp as UTCTimestamp
+                        const date = new Date(timestamp * 1000)
+                        return date.toLocaleString('en-IN', {
+                            year: 'numeric',
+                            month: '2-digit',
+                            day: '2-digit',
+                            hour: '2-digit',
+                            hour12: false,
+                            minute: '2-digit',
+                            second: '2-digit',
+                        }).replace(/\//g, '-').replace(/,/g, '')
+                    },
+                },
             })
 
             const rsiSeries = rsiChart.addSeries(LineSeries, {
@@ -103,6 +153,21 @@ const NiftyChart: React.FC<NiftyChartProps> = ({ candles, ema20, rsi, macd, resi
                     horzLines: { color: 'rgba(255,255,255,0.05)' },
                 },
                 timeScale: { timeVisible: true, secondsVisible: false },
+                localization: {
+                    timeFormatter: (businessDayOrUTCTimestamp: any) => {
+                        const timestamp = businessDayOrUTCTimestamp as UTCTimestamp
+                        const date = new Date(timestamp * 1000)
+                        return date.toLocaleString('en-IN', {
+                            year: 'numeric',
+                            month: '2-digit',
+                            day: '2-digit',
+                            hour: '2-digit',
+                            hour12: false,
+                            minute: '2-digit',
+                            second: '2-digit',
+                        }).replace(/\//g, '-').replace(/,/g, '')
+                    },
+                },
             })
 
             const macdSeries = macdChart.addSeries(LineSeries, {
@@ -139,16 +204,19 @@ const NiftyChart: React.FC<NiftyChartProps> = ({ candles, ema20, rsi, macd, resi
         candleSeriesRef.current = candleSeries
         emaSeriesRef.current = emaSeries
 
+        window.addEventListener('resize', handleResize)
+
         return () => {
+            window.removeEventListener('resize', handleResize)
             chart.remove()
             rsiChartRef.current?.remove()
             macdChartRef.current?.remove()
         }
-    }, [])
+    }, [theme.palette.background.paper, theme.palette.text.primary])
 
     // Effect 2 — update data
     useEffect(() => {
-        if (!candleSeriesRef.current || !emaSeriesRef.current) return
+        if (!candleSeriesRef.current || !emaSeriesRef.current || !chartRef.current) return
 
         // Set candle data
         candleSeriesRef.current.setData(
@@ -169,23 +237,33 @@ const NiftyChart: React.FC<NiftyChartProps> = ({ candles, ema20, rsi, macd, resi
             }))
         )
 
-        // Add resistance line
-        candleSeriesRef.current.createPriceLine({
+        // Remove old price lines
+        priceLineRef.current.forEach(line => {
+            try {
+                candleSeriesRef.current?.removePriceLine(line)
+            } catch (e) {
+                // ignore if already removed
+            }
+        })
+        priceLineRef.current = []
+
+        // Add new resistance line
+        const resistanceLine = candleSeriesRef.current.createPriceLine({
             price: resistance,
             color: '#ef5350',
             lineWidth: 1,
-            lineStyle: 0, // dashed
-            // title: 'Resistance',
+            lineStyle: 0,
         })
+        priceLineRef.current.push(resistanceLine)
 
-        // Add support line
-        candleSeriesRef.current.createPriceLine({
+        // Add new support line
+        const supportLine = candleSeriesRef.current.createPriceLine({
             price: support,
             color: '#26a69a',
             lineWidth: 1,
-            lineStyle: 0, // dashed 
-            // title: 'Support',
+            lineStyle: 0,
         })
+        priceLineRef.current.push(supportLine)
 
         // RSI data
         if (rsiSeriesRef.current) {
@@ -214,6 +292,11 @@ const NiftyChart: React.FC<NiftyChartProps> = ({ candles, ema20, rsi, macd, resi
                     }))
             )
         }
+
+        // Fit content to view
+        chartRef.current.timeScale().fitContent()
+        rsiChartRef.current?.timeScale().fitContent()
+        macdChartRef.current?.timeScale().fitContent()
 
     }, [candles, ema20, rsi, macd, resistance, support])
 

@@ -88,9 +88,9 @@ const RuleRow = ({ label, result }: { label: string; result: { passed: boolean; 
 
 // Trade setup card
 const TradeSetup = ({ data }: { data: GateResponse }) => {
-    if (data.status !== 'OPEN' || !data.entryPrice) return null
-    const risk = Math.abs(data.entryPrice - (data.stopLoss ?? 0))
-    const reward = Math.abs((data.target ?? 0) - data.entryPrice)
+    if (data.status !== 'OPEN' || !data.entryPrice || !data.stopLoss || !data.target) return null
+    const risk = Math.abs(data.entryPrice - data.stopLoss)
+    const reward = Math.abs(data.target - data.entryPrice)
 
     return (
         <Paper sx={{
@@ -585,22 +585,20 @@ const TradingGate = () => {
                         📋 Rules Checklist
                     </Typography>
                     <Divider sx={{ mb: 1 }} />
-                    {filteredRulesEntries.map(([key, rule]) => {
+                    {filteredRulesEntries.map(([key, rule], idx) => {
                         // ✅ Split resistance into two rows when LOCKED
                         if (key === 'resistance' && !data.direction) {
                             return (
-                                <>
+                                <Box key={`resistance-group-${idx}`}>
                                     <RuleRow
-                                        key="resistance"
                                         label="Resistance"
                                         result={{ passed: rule.passed, message: `₹${data.resistance?.toFixed(2)}` }}
                                     />
                                     <RuleRow
-                                        key="support"
                                         label="Support"
                                         result={{ passed: rule.passed, message: `₹${data.support?.toFixed(2)}` }}
                                     />
-                                </>
+                                </Box>
                             )
                         }
 

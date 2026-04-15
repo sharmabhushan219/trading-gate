@@ -24,53 +24,95 @@ const TradeMonitor: React.FC<TradeMonitorProps> = ({
   const [currentPrice, setCurrentPrice] = useState<number | null>(null)
   const [slBreached, setSlBreached] = useState(false)
   const [targetHit, setTargetHit] = useState(false)
-  const [pnl, setPnl] = useState<number>(0) // Add state variable for PnL
+  const [pnl, setPnl] = useState<number>(0)
+  const [currentSL, setCurrentSL] = useState<number | undefined>(slLevel)
+  const [candleLow, setCandleLow] = useState<number | null>(null)
+  const [lastTrailedAt, setLastTrailedAt] = useState<string>('')
   const { playAlert } = useAlertSound()
   const apiUrl = apiBaseUrl
 
-  // 1. Fetch live price every 15 seconds
+  // 1. Fetch live price and chart data every 15 seconds
   useEffect(() => {
     const fetchData = async () => {
       try {
-         const priceRes = await axios.get(`${apiUrl}/api/price`);
-        setCurrentPrice(priceRes.data.price);
+        const priceRes = await axios.get(`${apiUrl}/api/price`)
+        setCurrentPrice(priceRes.data.price)
 
         // Fetch trades for actual option live PnL
-        const tradesRes = await axios.get(`${apiUrl}/api/trades`);
-        const openTrade = tradesRes.data.find((t: any) => tradeId ? t.id === tradeId : t.status === 'OPEN');
-         if (openTrade && openTrade.livePnl !== undefined) {
-          setPnl(openTrade.livePnl);
+        const tradesRes = await axios.get(`${apiUrl}/api/trades`)
+        const openTrade = tradesRes.data.find((t: any) => tradeId ? t.id === tradeId : t.status === 'OPEN')
+        if (openTrade && openTrade.livePnl !== undefined) {
+          setPnl(openTrade.livePnl)
+          setCurrentSL(openTrade.stopLoss)
         } else {
           // Fallback to index point difference if no livePnl provided
-          const baseEntry = entryPrice ?? priceRes.data.price;
+          const baseEntry = entryPrice ?? priceRes.data.price
           setPnl(direction === 'LONG' 
             ? priceRes.data.price - baseEntry 
-            : baseEntry - priceRes.data.price);
+            : baseEntry - priceRes.data.price)
+        }
+
+        // Fetch chart data to get previous candle low for trailing stop
+        const chartRes = await axios.get(`${apiUrl}/api/chart`)
+        if (chartRes.data.candles && chartRes.data.candles.length >= 2) {
+          const prevCandle = chartRes.data.candles[chartRes.data.candles.length - 2]
+          setCandleLow(prevCandle.low)
         }
       } catch (error) {
-        console.error("Error fetching data:", error);
+        console.error("Error fetching data:", error)
       }
-    };
+    }
 
-    fetchData(); // Fetch immediately on mount
-    const intervalId = setInterval(fetchData, 15000); // Fetch every 15 seconds
+    fetchData() // Fetch immediately on mount
+    const intervalId = setInterval(fetchData, 15000) // Fetch every 15 seconds
 
-    return () => clearInterval(intervalId); // Cleanup on unmount
-  }, [direction, entryPrice, tradeId, apiUrl]);
+    return () => clearInterval(intervalId)
+  }, [direction, entryPrice, tradeId, apiUrl])
 
-  // 2. Check if SL or Target is hit and play sound + auto exit
+  // 2. Trail stop loss at previous candle low for LONG trades
   useEffect(() => {
-    if (currentPrice === null) return;
+    if (!candleLow || !tradeId || !currentPrice || direction !== 'LONG') return
+
+    // Only trail if price is above entry and candle low is better than current SL
+    if (currentPrice > (entryPrice ?? 0) && candleLow > (currentSL ?? 0)) {
+      const updateSL = async () => {
+        try {
+          await axios.put(`${apiUrl}/api/trades/${tradeId}/stoploss`, {
+            stopLoss: candleLow
+          })
+          setCurrentSL(candleLow)
+          setLastTrailedAt(new Date().toLocaleTimeString('en-IN'))
+        } catch (error) {
+          console.error("Failed to update stop loss:", error)
+        }
+      }
+      
+      updateSL()
+    }
+  }, [candleLow, tradeId, currentPrice, entryPrice, currentSL, direction, apiUrl])
+
+  // 2b. Trail stop loss at previous candle high for SHORT trades
+  useEffect(() => {
+    if (!candleLow || !tradeId || !currentPrice || direction !== 'SHORT') return
+
+    // For SHORT trades, we need the candle high (which we'll approximate from candleLow context)
+    // Since we only have candleLow, we should ideally fetch full candle data
+    // For now, SHORT trailing is disabled until we have full candle data
+  }, [candleLow, tradeId, currentPrice, entryPrice, currentSL, direction, apiUrl])
+
+  // 3. Check if SL or Target is hit and play sound + auto exit
+  useEffect(() => {
+    if (currentPrice === null) return
 
     // Check for Stop Loss only if not already breached
-    if (!slBreached && slLevel !== undefined) {
+    if (!slBreached && currentSL !== undefined) {
       if (
-        (direction === 'LONG' && currentPrice < slLevel) ||
-        (direction === 'SHORT' && currentPrice > slLevel)
+        (direction === 'LONG' && currentPrice < currentSL) ||
+        (direction === 'SHORT' && currentPrice > currentSL)
       ) {
-        setSlBreached(true);
-        playAlert(); // Play sound only when SL is first breached
-        onExit();    // Automatically close the trade
+        setSlBreached(true)
+        playAlert()
+        onExit()
       }
     }
 
@@ -80,12 +122,12 @@ const TradeMonitor: React.FC<TradeMonitorProps> = ({
         (direction === 'LONG' && currentPrice > target) ||
         (direction === 'SHORT' && currentPrice < target)
       ) {
-        setTargetHit(true);
-        playAlert(); // Play sound only when target is first hit
+        setTargetHit(true)
+        playAlert()
         // onExit(); // Uncomment to also auto-exit when target is hit
       }
     }
-  }, [currentPrice, slBreached, targetHit, direction, slLevel, target, onExit])
+  }, [currentPrice, slBreached, targetHit, direction, currentSL, target, onExit])
 
 
   return (
@@ -135,7 +177,12 @@ const TradeMonitor: React.FC<TradeMonitorProps> = ({
         </Box>
         <Box sx={{ textAlign: 'center' }}>
           <Typography variant="caption" color="#ef5350">Stop Loss</Typography>
-          <Typography fontWeight={700} color="#ef5350">₹{slLevel?.toFixed(2) ?? 'N/A'}</Typography>
+          <Typography fontWeight={700} color="#ef5350">₹{currentSL?.toFixed(2) ?? 'N/A'}</Typography>
+          {lastTrailedAt && (
+            <Typography variant="caption" sx={{ display: 'block', color: '#ffd54f', fontSize: '0.7rem' }}>
+              🔄 Trailed: {lastTrailedAt}
+            </Typography>
+          )}
         </Box>
         <Box sx={{ textAlign: 'center' }}>
           <Typography variant="caption" color="#26a69a">Target</Typography>

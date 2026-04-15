@@ -121,6 +121,7 @@ export interface GateResponse {
   success?: boolean
   message?: string
   error?: string
+  currentPrice: number | null
 }
 
 export interface TradeRequest {
@@ -130,6 +131,7 @@ export interface TradeRequest {
   target: number
   isPaper: boolean
   selectedRules?: RuleName[]
+  expiry?: string
 }
 
 export const fetchGateStatus = async (selectedRules?: RuleName[]): Promise<GateResponse> => {
@@ -165,5 +167,15 @@ export const placeTrade = async (payload: TradeRequest) => {
 
 export const fetchChartData = async () => {
   const response = await api.get('/api/chart')
+  return response.data
+}
+
+export const fetchExpiries = async () => {
+  const response = await api.get('/api/expiries')
+  return response.data
+}
+
+export const fetchOptionChain = async (expiry: string) => {
+  const response = await api.get('/api/option-chain', { params: { expiry } })
   return response.data
 }

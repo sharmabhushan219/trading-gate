@@ -37,11 +37,32 @@ class OrderService {
     private lastCacheFetch: number = 0;
     private readonly CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
 
+    async getScripMaster() {
+        let scrips = this.scripMasterCache;
+        const now = Date.now();
+
+        if (!scrips || (now - this.lastCacheFetch) > this.CACHE_TTL) {
+            console.log('fetching fresh scrip master...');
+            const response = await axios.get(
+                'https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json'
+            );
+            this.scripMasterCache = response.data;
+            this.lastCacheFetch = now;
+            scrips = response.data;
+        }
+
+        if (!scrips || scrips.length === 0) {
+            throw new Error('No scrip data available');
+        }
+
+        return scrips;
+    }
+
     // TODO 1: implement findOTMStrike(direction, currentPrice)
     // - fetch scrip master
     // - find nearest expiry dynamically
     // - return first OTM CE for LONG, first OTM PE for SHORT
-    async findOTMStrike(direction: 'LONG' | 'SHORT', currentPrice: number) {
+    async findOTMStrike(direction: 'LONG' | 'SHORT', currentPrice: number, expiry?: string) {
         try {
             if (!currentPrice || currentPrice <= 0) {
                 throw new Error('Invalid current price');
@@ -73,24 +94,28 @@ class OrderService {
                 throw new Error('No NIFTY options found in scrip master');
             }
 
-            // Find nearest expiry
-            const today = new Date();
-            const expiries = [...new Set(niftyOptions.map((s: any) => s.expiry))] as string[];
-            const nearestExpiry = expiries
-                .map(exp => ({
-                    raw: exp,
-                    date: new Date(exp.slice(0, 2) + ' ' + exp.slice(2, 5) + ' ' + exp.slice(5))
-                }))
-                .filter(e => e.date >= today)
-                .sort((a, b) => a.date.getTime() - b.date.getTime())[0];
+            // Find expiry (use provided or find nearest)
+            let selectedExpiry = expiry
+            if (!selectedExpiry) {
+                const today = new Date()
+                const expiries = [...new Set(niftyOptions.map((s: any) => s.expiry))] as string[]
+                const nearestExpiry = expiries
+                    .map(exp => ({
+                        raw: exp,
+                        date: new Date(exp.slice(0, 2) + ' ' + exp.slice(2, 5) + ' ' + exp.slice(5))
+                    }))
+                    .filter(e => e.date >= today)
+                    .sort((a, b) => a.date.getTime() - b.date.getTime())[0]
 
-            if (!nearestExpiry) {
-                throw new Error('No upcoming expiry found');
+                if (!nearestExpiry) {
+                    throw new Error('No upcoming expiry found')
+                }
+                selectedExpiry = nearestExpiry.raw
             }
 
             // Map strikes
             const withStrike = niftyOptions
-                .filter((s: any) => s.expiry === nearestExpiry.raw)
+                .filter((s: any) => s.expiry === selectedExpiry)
                 .map((s: any) => ({ ...s, strikePrice: parseFloat(s.strike) / 100 }));
 
             // Find first OTM

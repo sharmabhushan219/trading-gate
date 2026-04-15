@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import BarChartIcon from '@mui/icons-material/BarChart'
 import { useNavigate } from 'react-router-dom'
-import { closeTrade, fetchGateStatus, fetchTrades, placeTrade } from '../../services/gateApi'
+import { closeTrade, fetchGateStatus, fetchTrades, placeTrade, fetchExpiries } from '../../services/gateApi'
 import type { GateResponse, RuleName } from '../../services/gateApi'
 import { useState, useEffect } from 'react'
 import {
@@ -10,7 +10,7 @@ import {
 } from '@mui/material'
 import {
     Box, Container, Typography, Paper, Grid, Chip,
-    CircularProgress, Alert, Divider, LinearProgress
+    CircularProgress, Alert, Divider, LinearProgress, Select, MenuItem, FormControl, InputLabel
 } from '@mui/material'
 import TrendingUpIcon from '@mui/icons-material/TrendingUp'
 import TrendingDownIcon from '@mui/icons-material/TrendingDown'
@@ -25,6 +25,7 @@ import PsychologyAltIcon from '@mui/icons-material/PsychologyAlt'
 import BoltIcon from '@mui/icons-material/Bolt'
 import LogoutIcon from '@mui/icons-material/Logout'
 import { useAuth } from '../../auth/AuthProvider'
+import OptionChain from '../Charts/OptionChain'
 
 // Gate color config
 const gateConfig = {
@@ -261,6 +262,7 @@ const TradingGate = () => {
     const [selectedRules, setSelectedRules] = useState<RuleName[]>(['trend', 'rsi', 'macd', 'resistance', 'breakout'])
     const [activeTrade, setActiveTrade] = useState<any>(null)
     const [isCheckingTrade, setIsCheckingTrade] = useState(true)
+    const [selectedExpiry, setSelectedExpiry] = useState<string>('')
     const navigate = useNavigate()
     const { logout, username } = useAuth()
 
@@ -283,6 +285,11 @@ const TradingGate = () => {
     const { data, isLoading, error, dataUpdatedAt } = useQuery({
         queryKey: ['gate', selectedRules],
         queryFn: () => fetchGateStatus(selectedRules),
+    })
+
+    const { data: expiriesData } = useQuery({
+        queryKey: ['expiries'],
+        queryFn: fetchExpiries,
     })
 
     const toggleRule = (ruleId: RuleName) => {
@@ -396,6 +403,7 @@ const TradingGate = () => {
                 target: data.target!,
                 isPaper,
                 selectedRules,
+                expiry: selectedExpiry || undefined,
             })
             setTradeResult(result)
             if (result.success && result.trade) {
@@ -511,6 +519,33 @@ const TradingGate = () => {
                         ⚠️ Real money mode — orders will be placed on AngelOne!
                     </Alert>
                 )}
+
+                {/* Expiry Selection */}
+                <Paper sx={{ p: 3, mb: 3, border: '1px solid rgba(255,255,255,0.1)' }}>
+                    <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2 }}>
+                        📅 Option Expiry
+                    </Typography>
+                    <FormControl fullWidth>
+                        <InputLabel>Choose Expiry Date</InputLabel>
+                        <Select
+                            value={selectedExpiry}
+                            onChange={(e) => setSelectedExpiry(e.target.value)}
+                            label="Choose Expiry Date"
+                        >
+                            {expiriesData?.success && expiriesData.expiries?.map((expiry: any) => (
+                                <MenuItem key={expiry.raw} value={expiry.raw}>
+                                    {expiry.formatted}
+                                </MenuItem>
+                            ))}
+                        </Select>
+                    </FormControl>
+                    <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
+                        * Leave empty to use nearest expiry automatically
+                    </Typography>
+                </Paper>
+
+                {/* Option Chain */}
+                <OptionChain currentPrice={data.currentPrice} />
 
                 {/* Main Gate Status Card */}
                 <Paper sx={{
@@ -671,6 +706,9 @@ const TradingGate = () => {
                                 <Typography>Entry: <strong>₹{data.entryPrice?.toFixed(2)}</strong></Typography>
                                 <Typography>Stop Loss: <strong>₹{data.stopLoss?.toFixed(2)}</strong></Typography>
                                 <Typography>Target: <strong>₹{data.target?.toFixed(2)}</strong></Typography>
+                                {selectedExpiry && (
+                                    <Typography>Expiry: <strong>{expiriesData?.expiries?.find((e: any) => e.raw === selectedExpiry)?.formatted}</strong></Typography>
+                                )}
                                 {isPaper ? (
                                     <Alert severity="info" sx={{ mt: 2 }}>
                                         📝 This is a paper trade — no real money involved!

@@ -61,6 +61,7 @@ export interface GateResult {
   target: number | null;
   prediction: PredictionResult;
   enabledRules: RuleName[];
+  currentPrice: number | null;
 }
 
 interface EvaluateGateOptions {
@@ -167,6 +168,7 @@ export function evaluateGate(
       target: null,
       prediction: getEmptyPrediction('Not enough candle history to predict sharp movement.'),
       enabledRules,
+      currentPrice: null,
     };
   }
 
@@ -433,5 +435,6 @@ export function evaluateGate(
     target,
     prediction,
     enabledRules,
+    currentPrice: latest.close,
   };
 }

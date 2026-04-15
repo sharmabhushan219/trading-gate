@@ -440,16 +440,133 @@ hapiServer.route({
 });
 
 hapiServer.route({
+  method: 'GET',
+  path: '/api/expiries',
+  handler: async () => {
+    try {
+      const scrips = await orderService.getScripMaster()
+      const niftyOptions = scrips.filter((s: any) =>
+        s.name === 'NIFTY' && s.instrumenttype === 'OPTIDX'
+      )
+
+      if (niftyOptions.length === 0) {
+        return { success: false, message: 'No NIFTY options found' }
+      }
+
+      // Get unique expiries and sort by date
+      const today = new Date()
+      const expiries = [...new Set(niftyOptions.map((s: any) => s.expiry))]
+        .map(exp => ({
+          raw: exp,
+          date: new Date(exp.slice(0, 2) + ' ' + exp.slice(2, 5) + ' ' + exp.slice(5)),
+          formatted: new Date(exp.slice(0, 2) + ' ' + exp.slice(2, 5) + ' ' + exp.slice(5)).toLocaleDateString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric'
+          })
+        }))
+        .filter(e => e.date >= today)
+        .sort((a, b) => a.date.getTime() - b.date.getTime())
+        .slice(0, 4) // Return next 4 expiries
+
+      return { success: true, expiries }
+    } catch (error) {
+      console.error('Error fetching expiries:', error)
+      return { success: false, message: 'Failed to fetch expiries' }
+    }
+  }
+})
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/option-chain',
+  handler: async (request) => {
+    try {
+      const expiry = (request.query as { expiry?: string }).expiry
+      if (!expiry) {
+        return { success: false, message: 'Expiry parameter is required' }
+      }
+
+      const scrips = await orderService.getScripMaster()
+      const niftyOptions = scrips.filter((s: any) =>
+        s.name === 'NIFTY' && s.instrumenttype === 'OPTIDX' && s.expiry === expiry
+      )
+
+      if (niftyOptions.length === 0) {
+        return { success: false, message: `No options found for expiry ${expiry}` }
+      }
+
+      // Group by strike price
+      const strikeMap = new Map<number, { call?: any; put?: any }>()
+
+      niftyOptions.forEach((option: any) => {
+        const strikePrice = parseFloat(option.strike) / 100
+        const isCall = option.symbol.endsWith('CE')
+
+        if (!strikeMap.has(strikePrice)) {
+          strikeMap.set(strikePrice, {})
+        }
+
+        const strikeData = strikeMap.get(strikePrice)!
+        if (isCall) {
+          strikeData.call = {
+            symbol: option.symbol,
+            token: option.token,
+            strike: strikePrice,
+            expiry: option.expiry,
+            lotSize: parseInt(option.lotsize),
+            // Add more fields as needed
+          }
+        } else {
+          strikeData.put = {
+            symbol: option.symbol,
+            token: option.token,
+            strike: strikePrice,
+            expiry: option.expiry,
+            lotSize: parseInt(option.lotsize),
+            // Add more fields as needed
+          }
+        }
+      })
+
+      // Convert to array and sort by strike price
+      const optionChain = Array.from(strikeMap.entries())
+        .map(([strike, options]) => ({
+          strike,
+          call: options.call,
+          put: options.put,
+        }))
+        .sort((a, b) => a.strike - b.strike)
+
+      return {
+        success: true,
+        expiry,
+        expiryFormatted: new Date(expiry.slice(0, 2) + ' ' + expiry.slice(2, 5) + ' ' + expiry.slice(5)).toLocaleDateString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric'
+        }),
+        optionChain
+      }
+    } catch (error) {
+      console.error('Error fetching option chain:', error)
+      return { success: false, message: 'Failed to fetch option chain' }
+    }
+  }
+})
+
+hapiServer.route({
   method: 'POST',
   path: '/api/trade',
   handler: async (request) => {
-    const { direction, currentPrice, stopLoss, target, isPaper, selectedRules } = request.payload as {
+    const { direction, currentPrice, stopLoss, target, isPaper, selectedRules, expiry } = request.payload as {
       direction: Direction
       currentPrice: number
       stopLoss: number
       target: number
       isPaper: boolean
       selectedRules?: RuleName[]
+      expiry?: string
     }
 
     // Market hours check
@@ -473,7 +590,7 @@ hapiServer.route({
     }
 
     // Find OTM strike
-    const strike = await orderService.findOTMStrike(direction, currentPrice)
+    const strike = await orderService.findOTMStrike(direction, currentPrice, expiry)
     const entryPrice = await angelService.getQuoteForSymbol(strike.token)
 
     const trade: Trade = {

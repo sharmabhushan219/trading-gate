@@ -285,6 +285,9 @@ const TradingGate = () => {
     const { data, isLoading, error, dataUpdatedAt } = useQuery({
         queryKey: ['gate', selectedRules],
         queryFn: () => fetchGateStatus(selectedRules),
+        refetchInterval: 5000,
+        refetchIntervalInBackground: true,
+        staleTime: 0,
     })
 
     const { data: expiriesData } = useQuery({
@@ -398,7 +401,7 @@ const TradingGate = () => {
         try {
             const result = await placeTrade({
                 direction: data.direction!,
-                currentPrice: data.entryPrice!,
+                currentPrice: data.currentPrice ?? data.entryPrice!,
                 stopLoss: data.stopLoss!,
                 target: data.target!,
                 isPaper,

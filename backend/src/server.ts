@@ -431,7 +431,17 @@ hapiServer.route({
       if (!candles || candles.length === 0) {
         return { success: false, status: 'LOCKED', message: 'No candle data available' };
       }
-      return evaluateGateWithLearning(candles, selectedRules);
+      const gate = await evaluateGateWithLearning(candles, selectedRules);
+      try {
+        const livePrice = await angelService.getQuote();
+        return {
+          ...gate,
+          currentPrice: livePrice,
+        };
+      } catch (quoteError) {
+        console.warn('⚠️ Failed to fetch live quote for /api/gate. Falling back to candle close.', quoteError);
+        return gate;
+      }
     } catch (error) {
       console.error('❌ Error in /api/gate:', error);
       return { success: false, status: 'LOCKED', message: `Analysis failed: ${error instanceof Error ? error.message : 'Unknown error'}` };

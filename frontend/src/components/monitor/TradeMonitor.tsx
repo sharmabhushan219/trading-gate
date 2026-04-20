@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
-import axios from 'axios'
 import { Box, Paper, Typography, Button, Alert } from '@mui/material'
 import { useAlertSound } from '../../hooks/useAlertSound'
-import { apiBaseUrl } from '../../services/gateApi'
+import { api } from '../../services/gateApi'
 
 interface TradeMonitorProps {
   direction: 'LONG' | 'SHORT'
@@ -29,17 +28,19 @@ const TradeMonitor: React.FC<TradeMonitorProps> = ({
   const [candleLow, setCandleLow] = useState<number | null>(null)
   const [lastTrailedAt, setLastTrailedAt] = useState<string>('')
   const { playAlert } = useAlertSound()
-  const apiUrl = apiBaseUrl
 
-  // 1. Fetch live price and chart data every 15 seconds
+  // 1. Fetch live price and chart data every few seconds
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const priceRes = await axios.get(`${apiUrl}/api/price`)
+        const [priceRes, tradesRes, chartRes] = await Promise.all([
+          api.get('/api/price'),
+          api.get('/api/trades'),
+          api.get('/api/chart'),
+        ])
         setCurrentPrice(priceRes.data.price)
 
         // Fetch trades for actual option live PnL
-        const tradesRes = await axios.get(`${apiUrl}/api/trades`)
         const openTrade = tradesRes.data.find((t: any) => tradeId ? t.id === tradeId : t.status === 'OPEN')
         if (openTrade && openTrade.livePnl !== undefined) {
           setPnl(openTrade.livePnl)
@@ -53,7 +54,6 @@ const TradeMonitor: React.FC<TradeMonitorProps> = ({
         }
 
         // Fetch chart data to get previous candle low for trailing stop
-        const chartRes = await axios.get(`${apiUrl}/api/chart`)
         if (chartRes.data.candles && chartRes.data.candles.length >= 2) {
           const prevCandle = chartRes.data.candles[chartRes.data.candles.length - 2]
           setCandleLow(prevCandle.low)
@@ -64,10 +64,10 @@ const TradeMonitor: React.FC<TradeMonitorProps> = ({
     }
 
     fetchData() // Fetch immediately on mount
-    const intervalId = setInterval(fetchData, 15000) // Fetch every 15 seconds
+    const intervalId = setInterval(fetchData, 5000) // Fetch every 5 seconds
 
     return () => clearInterval(intervalId)
-  }, [direction, entryPrice, tradeId, apiUrl])
+  }, [direction, entryPrice, tradeId])
 
   // 2. Trail stop loss at previous candle low for LONG trades
   useEffect(() => {
@@ -77,7 +77,7 @@ const TradeMonitor: React.FC<TradeMonitorProps> = ({
     if (currentPrice > (entryPrice ?? 0) && candleLow > (currentSL ?? 0)) {
       const updateSL = async () => {
         try {
-          await axios.put(`${apiUrl}/api/trades/${tradeId}/stoploss`, {
+          await api.put(`/api/trades/${tradeId}/stoploss`, {
             stopLoss: candleLow
           })
           setCurrentSL(candleLow)
@@ -89,7 +89,7 @@ const TradeMonitor: React.FC<TradeMonitorProps> = ({
       
       updateSL()
     }
-  }, [candleLow, tradeId, currentPrice, entryPrice, currentSL, direction, apiUrl])
+  }, [candleLow, tradeId, currentPrice, entryPrice, currentSL, direction])
 
   // 2b. Trail stop loss at previous candle high for SHORT trades
   useEffect(() => {
@@ -98,7 +98,7 @@ const TradeMonitor: React.FC<TradeMonitorProps> = ({
     // For SHORT trades, we need the candle high (which we'll approximate from candleLow context)
     // Since we only have candleLow, we should ideally fetch full candle data
     // For now, SHORT trailing is disabled until we have full candle data
-  }, [candleLow, tradeId, currentPrice, entryPrice, currentSL, direction, apiUrl])
+  }, [candleLow, tradeId, currentPrice, entryPrice, currentSL, direction])
 
   // 3. Check if SL or Target is hit and play sound + auto exit
   useEffect(() => {

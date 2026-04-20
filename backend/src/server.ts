@@ -4,6 +4,7 @@ import { promises as fsPromises } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { randomUUID as generateId, timingSafeEqual } from 'crypto';
+import { PassThrough } from 'stream';
 import bcrypt from 'bcrypt';
 import jwt, { type JwtPayload } from 'jsonwebtoken';
 import angelService from './services/angel/angel.service.js';
@@ -350,7 +351,13 @@ hapiServer.ext('onPreHandler', (request, h) => {
     }).code(503).takeover();
   }
 
-  const token = extractBearerToken(request.headers.authorization);
+  let token = extractBearerToken(request.headers.authorization);
+  if (!token && request.path === '/api/stream/prices') {
+    const queryToken = (request.query as { token?: unknown }).token;
+    if (typeof queryToken === 'string' && queryToken.trim().length > 0) {
+      token = queryToken.trim();
+    }
+  }
   if (!token) {
     return unauthorizedResponse('Login required.', h);
   }
@@ -419,6 +426,61 @@ hapiServer.route({
   method: 'GET',
   path: '/health',
   handler: () => ({ status: 'ok' })
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/stream/prices',
+  handler: (request, h) => {
+    const stream = new PassThrough();
+    let isClosed = false;
+
+    const sendEvent = (eventName: string, payload: unknown) => {
+      if (isClosed) {
+        return;
+      }
+      stream.write(`event: ${eventName}\n`);
+      stream.write(`data: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    const closeStream = () => {
+      if (isClosed) {
+        return;
+      }
+      isClosed = true;
+      clearInterval(intervalId);
+      stream.end();
+    };
+
+    const publishPrice = async () => {
+      try {
+        const price = await angelService.getQuote();
+        sendEvent('price', {
+          price,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (error) {
+        sendEvent('error', {
+          message: 'Live price unavailable',
+        });
+      }
+    };
+
+    void publishPrice();
+    const intervalId = setInterval(() => {
+      void publishPrice();
+    }, 2000);
+
+    request.raw.req.on('close', closeStream);
+    request.raw.req.on('aborted', closeStream);
+
+    return h
+      .response(stream)
+      .type('text/event-stream')
+      .header('Cache-Control', 'no-cache, no-transform')
+      .header('Connection', 'keep-alive')
+      .header('X-Accel-Buffering', 'no');
+  }
 });
 
 hapiServer.route({
@@ -569,7 +631,7 @@ hapiServer.route({
   method: 'POST',
   path: '/api/trade',
   handler: async (request) => {
-    const { direction, currentPrice, stopLoss, target, isPaper, selectedRules, expiry } = request.payload as {
+    const { direction, currentPrice, stopLoss, target, isPaper, selectedRules, expiry, selectedOption, orderMode, limitPrice } = request.payload as {
       direction: Direction
       currentPrice: number
       stopLoss: number
@@ -577,6 +639,16 @@ hapiServer.route({
       isPaper: boolean
       selectedRules?: RuleName[]
       expiry?: string
+      orderMode?: 'MARKET' | 'LIMIT'
+      limitPrice?: number
+      selectedOption?: {
+        token: string
+        symbol: string
+        lotSize: number
+        type: 'CE' | 'PE'
+        strike: number
+        expiry: string
+      }
     }
 
     // Market hours check
@@ -599,9 +671,41 @@ hapiServer.route({
       };
     }
 
-    // Find OTM strike
-    const strike = await orderService.findOTMStrike(direction, currentPrice, expiry)
-    const entryPrice = await angelService.getQuoteForSymbol(strike.token)
+    if (!selectedOption) {
+      return {
+        success: false,
+        message: 'Please select a contract from option chain. Auto OTM selection is disabled.',
+      };
+    }
+
+    if (direction === 'LONG' && selectedOption.type !== 'CE') {
+      return {
+        success: false,
+        message: 'For LONG direction, please select a CE contract.',
+      };
+    }
+
+    if (direction === 'SHORT' && selectedOption.type !== 'PE') {
+      return {
+        success: false,
+        message: 'For SHORT direction, please select a PE contract.',
+      };
+    }
+    if (orderMode === 'LIMIT' && (!limitPrice || limitPrice <= 0)) {
+      return {
+        success: false,
+        message: 'Please provide a valid limit price.',
+      };
+    }
+
+    const strike = {
+      token: selectedOption.token,
+      symbol: selectedOption.symbol,
+      lotsize: selectedOption.lotSize,
+    };
+    console.log(`Using user-selected contract: ${strike.symbol} (${strike.token})`);
+    const liveOptionPrice = await angelService.getQuoteForSymbol(strike.token)
+    const entryPrice = orderMode === 'LIMIT' ? limitPrice! : liveOptionPrice
 
     const trade: Trade = {
       id: generateId(),
@@ -615,7 +719,7 @@ hapiServer.route({
       status: 'OPEN',
       isPaper,
       token: strike.token,
-      niftyEntryPrice: currentPrice,
+      niftyEntryPrice: selectedOption?.strike ?? currentPrice,
       stopLossPrice: stopLoss, // Store the stop loss price
     }
 
@@ -627,6 +731,8 @@ hapiServer.route({
           symbol: strike.symbol,
           quantity: strike.lotsize,
           orderType: 'BUY',
+          orderMode,
+          limitPrice,
         })
       } catch (error: any) {
         console.error('❌ Real trade execution failed:', error)
@@ -646,6 +752,9 @@ hapiServer.route({
       isPaper,
       trade,
       strike,
+      selectedOptionUsed: true,
+      orderMode: orderMode ?? 'MARKET',
+      limitPrice: orderMode === 'LIMIT' ? limitPrice : null,
       gate,
       message: `📝 ${isPaper ? 'Paper' : 'Real'} trade logged: ${strike.symbol}`
     }

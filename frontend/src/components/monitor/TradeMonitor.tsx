@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Box, Paper, Typography, Button, Alert } from '@mui/material'
 import { useAlertSound } from '../../hooks/useAlertSound'
 import { api } from '../../services/gateApi'
+import { useLivePriceStream } from '../../hooks/useLivePriceStream'
 
 interface TradeMonitorProps {
   direction: 'LONG' | 'SHORT'
@@ -28,17 +29,29 @@ const TradeMonitor: React.FC<TradeMonitorProps> = ({
   const [candleLow, setCandleLow] = useState<number | null>(null)
   const [lastTrailedAt, setLastTrailedAt] = useState<string>('')
   const { playAlert } = useAlertSound()
+  const { livePrice } = useLivePriceStream(true)
+
+  useEffect(() => {
+    if (livePrice !== null) {
+      setCurrentPrice(livePrice)
+    }
+  }, [livePrice])
 
   // 1. Fetch live price and chart data every few seconds
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [priceRes, tradesRes, chartRes] = await Promise.all([
-          api.get('/api/price'),
+        const [tradesRes, chartRes] = await Promise.all([
           api.get('/api/trades'),
           api.get('/api/chart'),
         ])
-        setCurrentPrice(priceRes.data.price)
+
+        let latestPrice = livePrice
+        if (livePrice === null) {
+          const priceRes = await api.get('/api/price')
+          latestPrice = priceRes.data.price
+          setCurrentPrice(latestPrice)
+        }
 
         // Fetch trades for actual option live PnL
         const openTrade = tradesRes.data.find((t: any) => tradeId ? t.id === tradeId : t.status === 'OPEN')
@@ -47,10 +60,11 @@ const TradeMonitor: React.FC<TradeMonitorProps> = ({
           setCurrentSL(openTrade.stopLoss)
         } else {
           // Fallback to index point difference if no livePnl provided
-          const baseEntry = entryPrice ?? priceRes.data.price
+          const fallbackPrice = latestPrice ?? entryPrice ?? currentPrice ?? 0
+          const baseEntry = entryPrice ?? fallbackPrice
           setPnl(direction === 'LONG' 
-            ? priceRes.data.price - baseEntry 
-            : baseEntry - priceRes.data.price)
+            ? fallbackPrice - baseEntry 
+            : baseEntry - fallbackPrice)
         }
 
         // Fetch chart data to get previous candle low for trailing stop
@@ -64,10 +78,10 @@ const TradeMonitor: React.FC<TradeMonitorProps> = ({
     }
 
     fetchData() // Fetch immediately on mount
-    const intervalId = setInterval(fetchData, 5000) // Fetch every 5 seconds
+    const intervalId = setInterval(fetchData, 5000) // Keep other data fresh while price streams
 
     return () => clearInterval(intervalId)
-  }, [direction, entryPrice, tradeId])
+  }, [direction, entryPrice, tradeId, livePrice])
 
   // 2. Trail stop loss at previous candle low for LONG trades
   useEffect(() => {

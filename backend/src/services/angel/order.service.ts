@@ -23,6 +23,8 @@ export interface OrderParams {
     symbol: string;
     quantity: number;
     orderType: 'BUY' | 'SELL';
+    orderMode?: 'MARKET' | 'LIMIT';
+    limitPrice?: number;
 }
 
 export interface PlacedOrder {
@@ -168,6 +170,9 @@ class OrderService {
             if (!params.token || !params.symbol || params.quantity <= 0) {
                 throw new Error('Invalid order parameters');
             }
+            if (params.orderMode === 'LIMIT' && (!params.limitPrice || params.limitPrice <= 0)) {
+                throw new Error('Limit price is required for LIMIT orders');
+            }
 
             let currentIp = '127.0.0.1';
             try {
@@ -184,10 +189,12 @@ class OrderService {
                     symboltoken: params.token,
                     transactiontype: params.orderType,
                     exchange: 'NFO',
-                    ordertype: 'MARKET',
+                    ordertype: params.orderMode ?? 'MARKET',
                     producttype: 'CARRYFORWARD',
                     duration: 'DAY',
                     quantity: params.quantity.toString(),
+                    price: params.orderMode === 'LIMIT' ? params.limitPrice!.toFixed(2) : '0',
+                    triggerprice: '0',
                 },
                 { headers: getHeaders(angelService.getJwtToken() ?? undefined, currentIp) }
             );

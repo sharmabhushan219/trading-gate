@@ -132,6 +132,16 @@ export interface TradeRequest {
   isPaper: boolean
   selectedRules?: RuleName[]
   expiry?: string
+  orderMode?: 'MARKET' | 'LIMIT'
+  limitPrice?: number
+  selectedOption?: {
+    token: string
+    symbol: string
+    lotSize: number
+    type: 'CE' | 'PE'
+    strike: number
+    expiry: string
+  }
 }
 
 export const fetchGateStatus = async (selectedRules?: RuleName[]): Promise<GateResponse> => {

@@ -10,7 +10,7 @@ import {
 } from '@mui/material'
 import {
     Box, Container, Typography, Paper, Grid, Chip,
-    CircularProgress, Alert, Divider, LinearProgress, Select, MenuItem, FormControl, InputLabel
+    CircularProgress, Alert, Divider, LinearProgress, Select, MenuItem, FormControl, InputLabel, TextField
 } from '@mui/material'
 import TrendingUpIcon from '@mui/icons-material/TrendingUp'
 import TrendingDownIcon from '@mui/icons-material/TrendingDown'
@@ -26,6 +26,7 @@ import BoltIcon from '@mui/icons-material/Bolt'
 import LogoutIcon from '@mui/icons-material/Logout'
 import { useAuth } from '../../auth/AuthProvider'
 import OptionChain from '../Charts/OptionChain'
+import { useLivePriceStream } from '../../hooks/useLivePriceStream'
 
 // Gate color config
 const gateConfig = {
@@ -88,10 +89,27 @@ const RuleRow = ({ label, result }: { label: string; result: { passed: boolean; 
 )
 
 // Trade setup card
-const TradeSetup = ({ data }: { data: GateResponse }) => {
+const TradeSetup = ({
+    data,
+    selectedOption,
+    plannedEntry,
+    orderMode,
+}: {
+    data: GateResponse
+    selectedOption: {
+        token: string
+        symbol: string
+        lotSize: number
+        type: 'CE' | 'PE'
+        strike: number
+        expiry: string
+    } | null
+    plannedEntry: number
+    orderMode: 'MARKET' | 'LIMIT'
+}) => {
     if (data.status !== 'OPEN' || !data.entryPrice || !data.stopLoss || !data.target) return null
-    const risk = Math.abs(data.entryPrice - data.stopLoss)
-    const reward = Math.abs(data.target - data.entryPrice)
+    const risk = Math.abs(plannedEntry - data.stopLoss)
+    const reward = Math.abs(data.target - plannedEntry)
 
     return (
         <Paper sx={{
@@ -103,12 +121,17 @@ const TradeSetup = ({ data }: { data: GateResponse }) => {
             <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2, color: '#26a69a' }}>
                 💰 Trade Setup
             </Typography>
+            {selectedOption && (
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                    Contract: <strong>{selectedOption.symbol}</strong> ({selectedOption.type}) | Mode: <strong>{orderMode}</strong>
+                </Typography>
+            )}
             <Grid container spacing={2}>
                 {[
-                    { label: 'Entry', value: `₹${data.entryPrice?.toFixed(2)}`, color: '#fff' },
+                    { label: 'Entry', value: `₹${plannedEntry.toFixed(2)}`, color: '#fff' },
                     { label: 'Stop Loss', value: `₹${data.stopLoss?.toFixed(2)}`, color: '#ef5350' },
                     { label: 'Target', value: `₹${data.target?.toFixed(2)}`, color: '#26a69a' },
-                    { label: 'Risk:Reward', value: `1 : ${(reward / risk).toFixed(1)}`, color: '#ff9800' },
+                    { label: 'Risk:Reward', value: risk > 0 ? `1 : ${(reward / risk).toFixed(1)}` : 'N/A', color: '#ff9800' },
                 ].map(item => (
                     <Grid size={{ xs: 6, sm: 3 }} key={item.label}>
                         <Box sx={{
@@ -263,8 +286,26 @@ const TradingGate = () => {
     const [activeTrade, setActiveTrade] = useState<any>(null)
     const [isCheckingTrade, setIsCheckingTrade] = useState(true)
     const [selectedExpiry, setSelectedExpiry] = useState<string>('')
+    const [selectedOption, setSelectedOption] = useState<{
+        token: string
+        symbol: string
+        lotSize: number
+        type: 'CE' | 'PE'
+        strike: number
+        expiry: string
+    } | null>(null)
+    const [orderMode, setOrderMode] = useState<'MARKET' | 'LIMIT'>('MARKET')
+    const [limitPriceInput, setLimitPriceInput] = useState<string>('')
+    const { livePrice } = useLivePriceStream(true)
     const navigate = useNavigate()
     const { logout, username } = useAuth()
+
+    useEffect(() => {
+        setSelectedOption(null)
+    }, [selectedExpiry])
+
+    const parsedLimitPrice = Number(limitPriceInput)
+    const hasValidLimitPrice = Number.isFinite(parsedLimitPrice) && parsedLimitPrice > 0
 
     // Check for an open trade on mount
     useEffect(() => {
@@ -389,6 +430,11 @@ const TradingGate = () => {
     )
 
     const rules = data.rules
+    const effectiveCurrentPrice = livePrice ?? data.currentPrice
+    const plannedEntry = orderMode === 'LIMIT' && hasValidLimitPrice
+        ? parsedLimitPrice
+        : (selectedOption?.strike ?? data.entryPrice ?? 0)
+    const selectedDirection = selectedOption?.type === 'CE' ? 'LONG' : selectedOption?.type === 'PE' ? 'SHORT' : data.direction
     const filteredRulesEntries = (Object.entries(rules) as Array<[RuleName, NonNullable<GateResponse['rules']>[RuleName]]>)
         .filter(([key]) => selectedRules.includes(key));
     const rulesPassedCount = filteredRulesEntries.filter(([, r]) => r.passed).length
@@ -397,16 +443,33 @@ const TradingGate = () => {
     const config = gateConfig[data.status]
 
     const handleTrade = async () => {
+        if (!selectedOption) {
+            setTradeResult({
+                success: false,
+                message: 'Please select a CE/PE contract from the option chain before placing the order.'
+            })
+            return
+        }
+        if (orderMode === 'LIMIT' && !hasValidLimitPrice) {
+            setTradeResult({
+                success: false,
+                message: 'Please enter a valid limit price above 0.'
+            })
+            return
+        }
         setIsPlacing(true)
         try {
             const result = await placeTrade({
-                direction: data.direction!,
-                currentPrice: data.currentPrice ?? data.entryPrice!,
+                direction: selectedDirection!,
+                currentPrice: selectedOption?.strike ?? effectiveCurrentPrice ?? data.entryPrice!,
                 stopLoss: data.stopLoss!,
                 target: data.target!,
                 isPaper,
                 selectedRules,
                 expiry: selectedExpiry || undefined,
+                selectedOption: selectedOption ?? undefined,
+                orderMode,
+                limitPrice: orderMode === 'LIMIT' ? parsedLimitPrice : undefined,
             })
             setTradeResult(result)
             if (result.success && result.trade) {
@@ -548,7 +611,47 @@ const TradingGate = () => {
                 </Paper>
 
                 {/* Option Chain */}
-                <OptionChain currentPrice={data.currentPrice} />
+                <OptionChain
+                    currentPrice={effectiveCurrentPrice}
+                    selectedExpiry={selectedExpiry}
+                    onExpiryChange={setSelectedExpiry}
+                    selectedOptionToken={selectedOption?.token ?? null}
+                    onSelectOption={setSelectedOption}
+                />
+                {selectedOption && (
+                    <Alert severity="info" sx={{ mb: 3 }}>
+                        Selected contract: <strong>{selectedOption.symbol}</strong> ({selectedOption.type}, Strike ₹{selectedOption.strike.toFixed(2)})
+                    </Alert>
+                )}
+
+                {/* Order Type */}
+                <Paper sx={{ p: 3, mb: 3, border: '1px solid rgba(255,255,255,0.1)' }}>
+                    <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 2 }}>
+                        🎛️ Order Type
+                    </Typography>
+                    <FormControl fullWidth sx={{ mb: orderMode === 'LIMIT' ? 2 : 0 }}>
+                        <InputLabel>Order Mode</InputLabel>
+                        <Select
+                            value={orderMode}
+                            label="Order Mode"
+                            onChange={(e) => setOrderMode(e.target.value as 'MARKET' | 'LIMIT')}
+                        >
+                            <MenuItem value="MARKET">MARKET</MenuItem>
+                            <MenuItem value="LIMIT">LIMIT</MenuItem>
+                        </Select>
+                    </FormControl>
+                    {orderMode === 'LIMIT' && (
+                        <TextField
+                            fullWidth
+                            type="number"
+                            label="Limit Price"
+                            value={limitPriceInput}
+                            onChange={(e) => setLimitPriceInput(e.target.value)}
+                            inputProps={{ min: 0, step: '0.05' }}
+                            helperText="Enter the exact option premium limit price."
+                        />
+                    )}
+                </Paper>
 
                 {/* Main Gate Status Card */}
                 <Paper sx={{
@@ -680,7 +783,12 @@ const TradingGate = () => {
                 </Paper>
 
                 {/* Trade Setup (only shows when OPEN) */}
-                <TradeSetup data={data} />
+                <TradeSetup
+                    data={data}
+                    selectedOption={selectedOption}
+                    plannedEntry={plannedEntry}
+                    orderMode={orderMode}
+                />
                 {data.status === 'OPEN' && !activeTrade && (
                     <>
                         <Button
@@ -690,13 +798,25 @@ const TradingGate = () => {
                             sx={{
                                 mt: 3,
                                 py: 2,
-                                bgcolor: data.direction === 'LONG' ? '#26a69a' : '#ef5350',
+                                bgcolor: selectedOption?.type === 'CE'
+                                    ? '#26a69a'
+                                    : selectedOption?.type === 'PE'
+                                        ? '#ef5350'
+                                        : data.direction === 'LONG'
+                                            ? '#26a69a'
+                                            : '#ef5350',
                                 fontSize: '1.1rem',
                                 fontWeight: 700,
                             }}
                             onClick={() => setConfirmOpen(true)}
                         >
-                            {data.direction === 'LONG' ? '📈 BUY CE' : '📉 BUY PE'}
+                            {selectedOption?.type === 'CE'
+                                ? '📈 BUY CE'
+                                : selectedOption?.type === 'PE'
+                                    ? '📉 BUY PE'
+                                    : data.direction === 'LONG'
+                                        ? '📈 BUY CE'
+                                        : '📉 BUY PE'}
                         </Button>
 
                         {/* Confirm Dialog */}
@@ -705,10 +825,22 @@ const TradingGate = () => {
                                 {isPaper ? '📝 Confirm Paper Trade' : '💰 Confirm Real Trade'}
                             </DialogTitle>
                             <DialogContent>
-                                <Typography>Direction: <strong>{data.direction}</strong></Typography>
-                                <Typography>Entry: <strong>₹{data.entryPrice?.toFixed(2)}</strong></Typography>
+                                <Typography>Direction: <strong>{selectedDirection}</strong></Typography>
+                                <Typography>
+                                    Entry: <strong>₹{plannedEntry.toFixed(2)}</strong>
+                                </Typography>
+                                <Typography>
+                                    Spot: <strong>₹{(effectiveCurrentPrice ?? data.currentPrice ?? 0).toFixed(2)}</strong>
+                                </Typography>
+                                <Typography>Order Mode: <strong>{orderMode}</strong></Typography>
+                                {orderMode === 'LIMIT' && (
+                                    <Typography>Limit Price: <strong>₹{parsedLimitPrice.toFixed(2)}</strong></Typography>
+                                )}
                                 <Typography>Stop Loss: <strong>₹{data.stopLoss?.toFixed(2)}</strong></Typography>
                                 <Typography>Target: <strong>₹{data.target?.toFixed(2)}</strong></Typography>
+                                {selectedOption && (
+                                    <Typography>Contract: <strong>{selectedOption.symbol}</strong></Typography>
+                                )}
                                 {selectedExpiry && (
                                     <Typography>Expiry: <strong>{expiriesData?.expiries?.find((e: any) => e.raw === selectedExpiry)?.formatted}</strong></Typography>
                                 )}
@@ -726,7 +858,7 @@ const TradingGate = () => {
                                 <Button onClick={() => setConfirmOpen(false)}>Cancel</Button>
                                 <Button
                                     variant="contained"
-                                    color={data.direction === 'LONG' ? 'success' : 'error'}
+                                    color={selectedOption?.type === 'CE' ? 'success' : 'error'}
                                     onClick={handleTrade}
                                     disabled={isPlacing}
                                 >

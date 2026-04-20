@@ -162,6 +162,19 @@ const bootstrapLegacyTrades = async () => {
 const formatDate = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
+const getIstMinutes = () => {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+  }).formatToParts(now);
+  const hour = Number(parts.find((part) => part.type === 'hour')?.value ?? '0');
+  const minute = Number(parts.find((part) => part.type === 'minute')?.value ?? '0');
+  return hour * 60 + minute;
+};
+
 const getFromDate = () => {
   return new Date(new Date().getTime() - 7 * 24 * 60 * 60 * 1000)
 }
@@ -651,11 +664,12 @@ hapiServer.route({
       }
     }
 
-    // Market hours check
-    const now = new Date()
-    const totalMinutes = now.getHours() * 60 + now.getMinutes()
-    if (totalMinutes < 555 || totalMinutes > 930) {
-      return { success: false, message: '⛔ Market is closed!' }
+    // Market-hours check only for real-money trades, using IST (09:15-15:30).
+    if (!isPaper) {
+      const totalMinutes = getIstMinutes();
+      if (totalMinutes < 555 || totalMinutes > 930) {
+        return { success: false, message: '⛔ Market is closed for live trading (IST 09:15-15:30).' }
+      }
     }
 
     const candles = await getCandlesForAnalysis();

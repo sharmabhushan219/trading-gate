@@ -24,6 +24,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import PsychologyAltIcon from '@mui/icons-material/PsychologyAlt'
 import BoltIcon from '@mui/icons-material/Bolt'
 import LogoutIcon from '@mui/icons-material/Logout'
+import ListIcon from '@mui/icons-material/List'
 import { useAuth } from '../../auth/AuthProvider'
 import OptionChain from '../Charts/OptionChain'
 import { useLivePriceStream } from '../../hooks/useLivePriceStream'
@@ -407,6 +408,14 @@ const TradingGate = () => {
                     size="small"
                 >
                     Journal
+                </Button>
+                <Button
+                    startIcon={<ListIcon />}
+                    onClick={() => navigate('/watchlist')}
+                    variant="outlined"
+                    size="small"
+                >
+                    Watchlist
                 </Button>
             </Box>
             {!activeTrade && dataUpdatedAt && (

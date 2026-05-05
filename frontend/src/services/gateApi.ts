@@ -189,3 +189,53 @@ export const fetchOptionChain = async (expiry: string) => {
   const response = await api.get('/api/option-chain', { params: { expiry } })
   return response.data
 }
+
+export interface Stock {
+  symbol: string;
+  name: string;
+  price: number;
+  change: number;
+  changePercent: number;
+  volume: number;
+  index: string;
+  marketCap: 'LARGE_CAP' | 'MID_CAP' | 'SMALL_CAP';
+  bullish?: boolean;
+  nearATH?: boolean;
+  high52Week?: number;
+}
+
+export interface PatternStock {
+  symbol: string;
+  name: string;
+  pattern: 'DOUBLE_BOTTOM' | 'TRIPLE_BOTTOM';
+  strength: 'STRONG' | 'MODERATE' | 'WEAK';
+  currentPrice: number;
+}
+
+export interface Pagination {
+  page: number;
+  limit: number;
+  totalCount: number;
+  totalPages: number;
+}
+
+export interface WatchlistResponse {
+  stocks: Stock[];
+  pagination: Pagination;
+  topPerformers: {
+    LARGE_CAP: Stock[];
+    MID_CAP: Stock[];
+    SMALL_CAP: Stock[];
+  };
+  patterns: PatternStock[];
+  athStocks: Stock[];
+}
+
+export const fetchWatchlist = async (index?: string, page: number = 1, limit: number = 50): Promise<WatchlistResponse> => {
+  const params: any = {};
+  if (index) params.index = index;
+  params.page = page;
+  params.limit = limit;
+  const response = await api.get('/api/watchlist', { params })
+  return response.data
+}

@@ -6,6 +6,8 @@ import TradingGate from './components/Gate/TradingGate'
 import ChartPage from './pages/ChartPage'
 import JournalPage from './pages/JournalPage'
 import LoginPage from './pages/LoginPage'
+import WatchlistPage from './pages/WatchlistPage'
+import StockDetailPage from './pages/StockDetailPage'
 import { AuthProvider } from './auth/AuthProvider'
 import ProtectedRoute from './components/auth/ProtectedRoute'
 
@@ -33,6 +35,8 @@ const App = () => {
               <Route path="/" element={<TradingGate />} />
               <Route path="/chart" element={<ChartPage />} />
               <Route path="/journal" element={<JournalPage />} />
+              <Route path="/watchlist" element={<WatchlistPage />} />
+              <Route path="/stock/:symbol" element={<StockDetailPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

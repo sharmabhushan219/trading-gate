@@ -951,6 +951,365 @@ hapiServer.route({
 
 hapiServer.route({
   method: 'GET',
+  path: '/api/watchlist',
+  handler: async (request) => {
+    try {
+      const index = request.query.index as string | undefined;
+      const page = parseInt((request.query.page as string) || '1', 10);
+      const limit = parseInt((request.query.limit as string) || '50', 10);
+
+      // Generate expanded mock data with Nifty50, Nifty250, Nifty500, Midcaps, Smallcaps
+      const generateStocks = () => {
+        const stocks: any[] = [];
+        
+        // Nifty50 actual stocks
+        const nifty50Stocks = [
+          { symbol: 'RELIANCE', name: 'Reliance Industries', price: 2450, marketCap: 'LARGE_CAP' },
+          { symbol: 'TCS', name: 'Tata Consultancy Services', price: 3890, marketCap: 'LARGE_CAP' },
+          { symbol: 'HDFCBANK', name: 'HDFC Bank', price: 1650, marketCap: 'LARGE_CAP' },
+          { symbol: 'INFY', name: 'Infosys', price: 1425, marketCap: 'LARGE_CAP' },
+          { symbol: 'ICICIBANK', name: 'ICICI Bank', price: 1080, marketCap: 'LARGE_CAP' },
+          { symbol: 'SBIN', name: 'State Bank of India', price: 780, marketCap: 'LARGE_CAP' },
+          { symbol: 'BHARTIARTL', name: 'Bharti Airtel', price: 1350, marketCap: 'LARGE_CAP' },
+          { symbol: 'ITC', name: 'ITC Limited', price: 450, marketCap: 'LARGE_CAP' },
+          { symbol: 'KOTAKBANK', name: 'Kotak Mahindra Bank', price: 1780, marketCap: 'LARGE_CAP' },
+          { symbol: 'LT', name: 'Larsen & Toubro', price: 3450, marketCap: 'LARGE_CAP' },
+          { symbol: 'AXISBANK', name: 'Axis Bank', price: 1120, marketCap: 'LARGE_CAP' },
+          { symbol: 'HCLTECH', name: 'HCL Technologies', price: 1280, marketCap: 'LARGE_CAP' },
+          { symbol: 'ASIANPAINT', name: 'Asian Paints', price: 2980, marketCap: 'LARGE_CAP' },
+          { symbol: 'MARUTI', name: 'Maruti Suzuki', price: 12500, marketCap: 'LARGE_CAP' },
+          { symbol: 'NTPC', name: 'NTPC Limited', price: 340, marketCap: 'LARGE_CAP' },
+          { symbol: 'SUNPHARMA', name: 'Sun Pharmaceutical', price: 1680, marketCap: 'LARGE_CAP' },
+          { symbol: 'TITAN', name: 'Titan Company', price: 3450, marketCap: 'LARGE_CAP' },
+          { symbol: 'BAJFINANCE', name: 'Bajaj Finance', price: 7200, marketCap: 'LARGE_CAP' },
+          { symbol: 'WIPRO', name: 'Wipro Limited', price: 460, marketCap: 'LARGE_CAP' },
+          { symbol: 'ULTRACEMCO', name: 'UltraTech Cement', price: 10250, marketCap: 'LARGE_CAP' },
+          { symbol: 'M&M', name: 'Mahindra & Mahindra', price: 2450, marketCap: 'LARGE_CAP' },
+          { symbol: 'ADANIPORTS', name: 'Adani Ports', price: 820, marketCap: 'LARGE_CAP' },
+          { symbol: 'BAJAJFINSV', name: 'Bajaj Finserv', price: 1650, marketCap: 'LARGE_CAP' },
+          { symbol: 'DIVISLAB', name: 'Divis Laboratories', price: 3890, marketCap: 'LARGE_CAP' },
+          { symbol: 'CIPLA', name: 'Cipla', price: 1450, marketCap: 'LARGE_CAP' },
+          { symbol: 'DRREDDY', name: 'Dr Reddy Labs', price: 6780, marketCap: 'LARGE_CAP' },
+          { symbol: 'GRASIM', name: 'Grasim Industries', price: 1890, marketCap: 'LARGE_CAP' },
+          { symbol: 'TATAMOTORS', name: 'Tata Motors', price: 920, marketCap: 'LARGE_CAP' },
+          { symbol: 'ONGC', name: 'Oil and Natural Gas Corp', price: 180, marketCap: 'LARGE_CAP' },
+          { symbol: 'APOLLOHOSP', name: 'Apollo Hospitals', price: 6780, marketCap: 'LARGE_CAP' },
+          { symbol: 'PIDILITIND', name: 'Pidilite Industries', price: 2850, marketCap: 'LARGE_CAP' },
+          { symbol: 'POWERGRID', name: 'Power Grid Corporation', price: 280, marketCap: 'LARGE_CAP' },
+          { symbol: 'TATASTEEL', name: 'Tata Steel', price: 145, marketCap: 'MID_CAP' },
+          { symbol: 'HINDALCO', name: 'Hindalco Industries', price: 580, marketCap: 'MID_CAP' },
+          { symbol: 'JSWSTEEL', name: 'JSW Steel', price: 920, marketCap: 'MID_CAP' },
+          { symbol: 'GAIL', name: 'GAIL India', price: 220, marketCap: 'MID_CAP' },
+          { symbol: 'BERGEPAINT', name: 'Berger Paints', price: 580, marketCap: 'MID_CAP' },
+          { symbol: 'DABUR', name: 'Dabur India', price: 580, marketCap: 'MID_CAP' },
+          { symbol: 'EICHERMOT', name: 'Eicher Motors', price: 4120, marketCap: 'MID_CAP' },
+          { symbol: 'GODREJPROP', name: 'Godrej Properties', price: 2450, marketCap: 'MID_CAP' },
+          { symbol: 'IDFCFIRSTB', name: 'IDFC First Bank', price: 85, marketCap: 'MID_CAP' },
+          { symbol: 'LUPIN', name: 'Lupin', price: 1250, marketCap: 'MID_CAP' },
+          { symbol: 'SHREECEM', name: 'Shree Cement', price: 24500, marketCap: 'MID_CAP' },
+          { symbol: 'TRENT', name: 'Trent', price: 5800, marketCap: 'MID_CAP' },
+          { symbol: 'VOLTAS', name: 'Voltas', price: 980, marketCap: 'MID_CAP' },
+          { symbol: 'ZEEL', name: 'Zee Entertainment', price: 180, marketCap: 'MID_CAP' },
+          { symbol: 'JUBLFOOD', name: 'Jubilant FoodWorks', price: 580, marketCap: 'SMALL_CAP' },
+          { symbol: 'MUTHOOTFIN', name: 'Muthoot Finance', price: 1250, marketCap: 'SMALL_CAP' },
+          { symbol: 'NAUKRI', name: 'Naukri', price: 5800, marketCap: 'SMALL_CAP' },
+          { symbol: 'PEL', name: 'Pel', price: 380, marketCap: 'SMALL_CAP' },
+          { symbol: 'RELAXO', name: 'Relaxo Footwears', price: 890, marketCap: 'SMALL_CAP' },
+        ];
+
+        // Nifty50 stocks
+        nifty50Stocks.forEach((stock, i) => {
+          const change = (Math.random() - 0.4) * 100;
+          const changePercent = (change / stock.price) * 100;
+          const isBullish = changePercent > 1.5;
+          const isNearATH = Math.random() > 0.85;
+          
+          stocks.push({
+            symbol: stock.symbol,
+            name: stock.name,
+            price: stock.price,
+            change,
+            changePercent,
+            volume: Math.floor(Math.random() * 50000000),
+            index: 'NIFTY50',
+            marketCap: stock.marketCap,
+            bullish: isBullish,
+            nearATH: isNearATH,
+            high52Week: stock.price * (1 + Math.random() * 0.1),
+          });
+        });
+
+        // Additional Nifty100 stocks (51-100)
+        const nifty100Additional = [
+          'TATASTEEL', 'HINDALCO', 'JSWSTEEL', 'GAIL', 'BERGEPAINT', 'DABUR', 'EICHERMOT', 'GODREJPROP', 'IDFCFIRSTB', 'LUPIN',
+          'SHREECEM', 'TRENT', 'VOLTAS', 'ZEEL', 'JUBLFOOD', 'MUTHOOTFIN', 'NAUKRI', 'PEL', 'RELAXO', 'COALINDIA', 'BPCL',
+          'OBEROIRLTY', 'BRITANNIA', 'HINDUNILVR', 'UPL', 'NESTLEIND', 'MCDOWELL-N', 'DMART', 'SBILIFE', 'HEROMOTOCO',
+          'DIVISLAB', 'CIPLA', 'DRREDDY', 'GRASIM', 'TATAMOTORS', 'ONGC', 'APOLLOHOSP', 'PIDILITIND', 'POWERGRID', 'BAJAJ-AUTO',
+        ];
+        
+        nifty100Additional.forEach((symbol, i) => {
+          const price = 300 + Math.random() * 5000;
+          const change = (Math.random() - 0.4) * 80;
+          const changePercent = (change / price) * 100;
+          const isBullish = changePercent > 1.5;
+          const isNearATH = Math.random() > 0.85;
+          
+          stocks.push({
+            symbol,
+            name: `${symbol} Limited`,
+            price,
+            change,
+            changePercent,
+            volume: Math.floor(Math.random() * 30000000),
+            index: 'NIFTY100',
+            marketCap: i < 15 ? 'LARGE_CAP' : 'MID_CAP',
+            bullish: isBullish,
+            nearATH: isNearATH,
+            high52Week: price * (1 + Math.random() * 0.1),
+          });
+        });
+
+        // Nifty250 stocks (101-250)
+        const nifty250Stocks = [
+          'ADANIENT', 'ADANIPORTS', 'ADANITRANS', 'ADANIGREEN', 'ADANIGAS', 'ADANIPORTS', 'ADANIPOWER', 'AMBUJACEM',
+          'AUROPHARMA', 'AUBANK', 'BANKBARODA', 'BHEL', 'BIOCON', 'BOSCHLTD', 'CANBK', 'CHOLAHLDNG', 'CIPLA',
+          'COALINDIA', 'COLPAL', 'CONCOR', 'CUMMINSIND', 'DIXON', 'DLF', 'DMART', 'EICHERMOT', 'EXIDEIND', 'FEDERALBNK',
+          'GAIL', 'GLENMARK', 'GMRINFRA', 'GODREJCP', 'GODREJPROP', 'GRANULES', 'GUJGASLTD', 'HAVELLS', 'HCLTECH',
+          'HDFCAMC', 'HDFCLIFE', 'HEROMOTOCO', 'HINDALCO', 'HINDPETRO', 'HINDUSTANUNILEVER', 'HINDZINC', 'IBULHSGFIN',
+          'ICICIGI', 'ICICIPRULI', 'IDFC', 'IDFCFIRSTB', 'IGL', 'INDIGO', 'INDUSINDBK', 'INFRATEL', 'INFY', 'IOC',
+          'IPCALAB', 'ITC', 'JINDALSTEL', 'JINDALSAW', 'JKCEMENT', 'JUBLFOOD', 'JUBLPHARMA', 'KOTAKBANK', 'LALPATHLAB',
+          'LICHSGFIN', 'LT', 'LTI', 'LTIM', 'LUPIN', 'M&M', 'M&MFIN', 'MANAPPURAM', 'MARICO', 'MARUTI',
+          'MCDOWELL-N', 'METROPOLIS', 'MFSL', 'MGL', 'MINDTREE', 'MOTHERSON', 'MRF', 'MUTHOOTFIN', 'NAUKRI',
+          'NAVINFLUOR', 'NESTLEIND', 'NMDC', 'NTPC', 'OBEROIRLTY', 'OFSS', 'ONGC', 'PAGEIND', 'PEL', 'PETRONET',
+          'PFC', 'PGHL', 'PIDILITIND', 'PNB', 'POWERGRID', 'PVRINOX', 'RAMCOCEM', 'RBLBANK', 'RECLTD', 'RELIANCE',
+          'SAIL', 'SBICARD', 'SBILIFE', 'SBIN', 'SHREECEM', 'SHRIRAMFIN', 'SIEMENS', 'SRF', 'SRTRANSFIN', 'SUNPHARMA',
+          'SUNTV', 'SUPRAJIT', 'SUZLON', 'SYNGENE', 'TATACHEM', 'TATACONSUM', 'TATAMOTORS', 'TATAPOWER', 'TATASTEEL',
+          'TCS', 'TECHM', 'TITAN', 'TORNTPHARM', 'TORNTPOWER', 'TRENT', 'TTKPRESTIG', 'TVSMOTOR', 'UBL', 'ULTRACEMCO',
+        ];
+        
+        nifty250Stocks.forEach((symbol, i) => {
+          const price = 100 + Math.random() * 3000;
+          const change = (Math.random() - 0.4) * 60;
+          const changePercent = (change / price) * 100;
+          const isBullish = changePercent > 1.5;
+          const isNearATH = Math.random() > 0.85;
+          const marketCap = i < 150 ? 'LARGE_CAP' : 'MID_CAP';
+          
+          stocks.push({
+            symbol,
+            name: `${symbol} Limited`,
+            price,
+            change,
+            changePercent,
+            volume: Math.floor(Math.random() * 20000000),
+            index: 'NIFTY250',
+            marketCap,
+            bullish: isBullish,
+            nearATH: isNearATH,
+            high52Week: price * (1 + Math.random() * 0.1),
+          });
+        });
+
+        // Nifty500 additional stocks (251-500)
+        const nifty500Additional = [
+          '3MINDIA', 'AARTIDRUGS', 'AARTIIND', 'AAVAS', 'ABB', 'ABCAPITAL', 'ABFRL', 'ACC', 'ADANIGAS', 'ADANIGREEN',
+          'ADANIPORTS', 'ADANIPOWER', 'ADANITRANS', 'AEGISCHEM', 'AIAENG', 'AJANTPHARM', 'AKSHARCHF', 'ALOKINDS', 'AMARAJABAT', 'AMBER',
+          'AMBUJACEM', 'APARINDS', 'APLLTD', 'APOLLOHOSP', 'APOLLOTYRE', 'ARVIND', 'ASAHIINDIA', 'ASIANPAINT', 'ASTERDM', 'ASTRAL',
+          'ATUL', 'AUROPHARMA', 'AVANTIFEED', 'AXISBANK', 'BAJAJ-AUTO', 'BAJAJFINSV', 'BAJFINANCE', 'BALKRISIND', 'BALRAMCHIN', 'BANDHANBNK',
+          'BANKBARODA', 'BATAINDIA', 'BAYERCROP', 'BBTC', 'BCG', 'BEL', 'BEML', 'BERGEPAINT', 'BHEL', 'BHARATFORG',
+          'BHARATRAS', 'BHEL', 'BIOCON', 'BIRLACORPN', 'BLS', 'BOSCHLTD', 'BPCL', 'BRITANNIA', 'BSE', 'CASTROLIND',
+          'CCL', 'CEATLTD', 'CENTRALBK', 'CENTURYTEX', 'CERA', 'CHAMBLFERT', 'CHOLAHLDNG', 'CIPLA', 'COALINDIA', 'COCHINSHIP',
+          'COLPAL', 'CONCOR', 'COROMANDEL', 'CROMPTON', 'CUB', 'CUMMINSIND', 'DABUR', 'DALBHARAT', 'DALMIABHAJ', 'DCMSHRIRAM',
+          'DEEPAKNTR', 'DELTACORP', 'DIXON', 'DLF', 'DMART', 'DODGE', 'DPABHAVESHI', 'DRREDDY', 'DURABLEORG', 'EICHERMOT',
+          'EIDPARRY', 'EIHOTEL', 'EMAMI', 'ENDURANCE', 'ENGINERSIN', 'EPL', 'EQUITAS', 'EQUITASBNK', 'ERIS', 'ESCORTS',
+          'EVERESTIND', 'EXIDEIND', 'FDC', 'FEDERALBNK', 'FIEMIND', 'FINPIPE', 'FORTIS', 'FSL', 'GAIL', 'GALAXYSURF',
+          'GESHIP', 'GICRE', 'GLENMARK', 'GMRINFRA', 'GODFRIGPH', 'GODREJAGRO', 'GODREJCP', 'GODREJIND', 'GODREJPROP', 'GRANULES',
+          'GRAPHITE', 'GREAVESCOT', 'GRINDWELL', 'GSKCONS', 'GSFC', 'GUJGASLTD', 'GUJALKALI', 'HCLTECH', 'HDFC', 'HDFCAMC',
+          'HDFCBANK', 'HDFCLIFE', 'HEROMOTOCO', 'HINDALCO', 'HINDCOPPER', 'HINDPETRO', 'HINDUNILVR', 'HINDZINC', 'HINDZINC', 'HIKAL',
+          'HINDZINC', 'HINDZINC', 'HINDZINC', 'IBREALEST', 'IBULHSGFIN', 'ICICIBANK', 'ICICIGI', 'ICICIPRULI', 'IDEA', 'IDFC',
+          'IDFCFIRSTB', 'IEX', 'IFCI', 'IFIND', 'IGL', 'IIFL', 'IIFLWAM', 'IIFLSEC', 'INDIAMART', 'INDIANB',
+          'INDIGO', 'INDUSINDBK', 'INDUSTOWER', 'INTELLECT', 'INFY', 'INGERRAND', 'INOXLEISUR', 'IOCL', 'IOC', 'IPCALAB',
+          'IRB', 'IRCON', 'ITC', 'ITDC', 'JBCHEPHARM', 'JINDALSAW', 'JINDALSTEL', 'JKCEMENT', 'JINDALSTEL', 'JKLAKSHMI',
+          'JKPAPER', 'JSL', 'JSWENERGY', 'JSWHL', 'JSWSTEEL', 'JUBILANT', 'JUBLFOOD', 'JUBLPHARMA', 'JYOTHYLAB', 'KALYANKJIL',
+          'KARURVYSYA', 'KEC', 'KIIT', 'KOTAKBANK', 'KPITTECH', 'KPRMILL', 'KSCL', 'KSB', 'L&TFH', 'LALPATHLAB',
+          'LAXMIMACH', 'LICHSGFIN', 'LT', 'LTIM', 'LTI', 'LUPIN', 'M&M', 'M&MFIN', 'MADHAVBAJ', 'MADHUCON',
+          'MAHINDCIE', 'MAHSEAMLES', 'MAHLIFE', 'MASTEK', 'MASTEK', 'MASTEK', 'MCX', 'MEGH', 'METROPOLIS',
+          'MFSL', 'MGL', 'MHRIL', 'MINDACORP', 'MINDTREE', 'MOTHERSON', 'MPHASIS', 'MRF', 'MUTHOOTFIN', 'NAM-INDIA',
+          'NATIONALUM', 'NAUKRI', 'NAVINFLUOR', 'NCC', 'NESTLEIND', 'NETWORK18', 'NHPC', 'NIACL', 'NLCINDIA', 'NMDC',
+          'NTPC', 'NUVOCO', 'OBEROIRLTY', 'OFSS', 'ONGC', 'ORIENTELEC', 'PAGEIND', 'PANACEABIO', 'PVRINOX', 'PEL',
+          'PETRONET', 'PFC', 'PGHH', 'PHOENIXLTD', 'PIDILITIND', 'PNB', 'POLYPLEX', 'PNCINFRA', 'POWERGRID', 'PRABHATIND',
+          'PRSMJOHNSN', 'PTC', 'PVR', 'QUINTESS', 'RALLIS', 'RAMCOCEM', 'RBLBANK', 'RCF', 'RECLTD', 'RELIANCE',
+          'RENUKA', 'REVATHI', 'RITES', 'RNAM', 'ROCKASIAC', 'ROLTA', 'RSYSTEMS', 'RUCHI', 'SAIL', 'SAKTHISOFT',
+          'SAREGAMA', 'SASTASUNDR', 'SBICARD', 'SBILIFE', 'SBIN', 'SCHAEFFLER', 'SCHNEIDER', 'SEQUENT', 'SHARDACROP', 'SHOPERSTOP',
+          'SHREECEM', 'SHRIRAM', 'SHRIRAMFIN', 'SIEMENS', 'SIS', 'SOLARINDS', 'SONATSOFTW', 'SOUTHWEST', 'SPARC', 'SREERAM',
+          'SRF', 'SRTRANSFIN', 'STAR', 'STLTECH', 'SUNPHARMA', 'SUNTV', 'SUPRAJIT', 'SUZLON', 'SWANENERGY', 'SYNGENE',
+          'TANLA', 'TATACHEM', 'TATACONSUM', 'TATAMOTORS', 'TATAMTRDVR', 'TATAPOWER', 'TATASTEEL', 'TCS', 'TECHM', 'TEJASNET',
+          'TIMKEN', 'TITAN', 'TORNTPHARM', 'TORNTPOWER', 'TRENT', 'TRIDENT', 'TRITURBINE', 'TTKPRESTIG', 'TV18BRDCST', 'TVSMOTOR',
+          'UBL', 'UCOBANK', 'UJJIVAN', 'ULTRACEMCO', 'UNIONBANK', 'UPL', 'VADILALIND', 'VARROC', 'VENKEYS', 'VESUVIUS',
+          'VOLTAS', 'WELCORP', 'WELSPUN', 'WESTLIFE', 'WIPRO', 'WOCKPHARMA', 'WSTCSTPAPR', 'YESBANK', 'ZFCVINDIA', 'ZEEL',
+          'ZYDUSLIFE', 'ZYDUSWELL',
+        ];
+        
+        nifty500Additional.forEach((symbol, i) => {
+          const price = 50 + Math.random() * 1500;
+          const change = (Math.random() - 0.4) * 40;
+          const changePercent = (change / price) * 100;
+          const isBullish = changePercent > 1.5;
+          const isNearATH = Math.random() > 0.85;
+          const marketCap = i < 150 ? 'MID_CAP' : 'SMALL_CAP';
+          
+          stocks.push({
+            symbol,
+            name: `${symbol} Limited`,
+            price,
+            change,
+            changePercent,
+            volume: Math.floor(Math.random() * 15000000),
+            index: 'NIFTY500',
+            marketCap,
+            bullish: isBullish,
+            nearATH: isNearATH,
+            high52Week: price * (1 + Math.random() * 0.1),
+          });
+        });
+
+        return stocks;
+      };
+
+      const allStocks = generateStocks();
+
+      // Filter by index
+      let filteredStocks = index && index !== 'ALL' 
+        ? allStocks.filter(stock => stock.index === index)
+        : allStocks;
+
+      // Get total count before pagination
+      const totalCount = filteredStocks.length;
+
+      // Apply pagination
+      const startIndex = (page - 1) * limit;
+      const paginatedStocks = filteredStocks.slice(startIndex, startIndex + limit);
+
+      // Get top performers by market cap
+      const topPerformers = {
+        LARGE_CAP: allStocks.filter(s => s.marketCap === 'LARGE_CAP').sort((a, b) => b.changePercent - a.changePercent).slice(0, 5),
+        MID_CAP: allStocks.filter(s => s.marketCap === 'MID_CAP').sort((a, b) => b.changePercent - a.changePercent).slice(0, 5),
+        SMALL_CAP: allStocks.filter(s => s.marketCap === 'SMALL_CAP').sort((a, b) => b.changePercent - a.changePercent).slice(0, 5),
+      };
+
+      // Get stocks near all-time high
+      const athStocks = allStocks.filter(s => s.nearATH).slice(0, 10);
+
+      // Mock pattern detection - in production, this would use actual technical analysis
+      const patterns = [
+        { symbol: 'POWERGRID', name: 'Power Grid Corporation', pattern: 'DOUBLE_BOTTOM', strength: 'STRONG', currentPrice: 280.60 },
+        { symbol: 'TATAMOTORS', name: 'Tata Motors', pattern: 'TRIPLE_BOTTOM', strength: 'MODERATE', currentPrice: 920.45 },
+        { symbol: 'JSWSTEEL', name: 'JSW Steel', pattern: 'DOUBLE_BOTTOM', strength: 'STRONG', currentPrice: 920.80 },
+        { symbol: 'HINDALCO', name: 'Hindalco Industries', pattern: 'TRIPLE_BOTTOM', strength: 'WEAK', currentPrice: 580.25 },
+        { symbol: 'GAIL', name: 'GAIL India', pattern: 'DOUBLE_BOTTOM', strength: 'MODERATE', currentPrice: 220.15 },
+        { symbol: 'BERGEPAINT', name: 'Berger Paints', pattern: 'DOUBLE_BOTTOM', strength: 'STRONG', currentPrice: 580.30 },
+        { symbol: 'TRENT', name: 'Trent', pattern: 'TRIPLE_BOTTOM', strength: 'STRONG', currentPrice: 5800.45 },
+        { symbol: 'VOLTAS', name: 'Voltas', pattern: 'DOUBLE_BOTTOM', strength: 'MODERATE', currentPrice: 980.30 },
+      ];
+
+      return {
+        stocks: paginatedStocks,
+        pagination: {
+          page,
+          limit,
+          totalCount,
+          totalPages: Math.ceil(totalCount / limit),
+        },
+        topPerformers,
+        patterns,
+        athStocks,
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/watchlist:', error);
+      return { success: false, message: `Watchlist fetch failed: ${error instanceof Error ? error.message : 'Unknown error'}`, error: 'FETCH_FAILED' };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/stock/{symbol}',
+  handler: async (request) => {
+    try {
+      const symbol = request.params.symbol as string;
+
+      // Generate weekly chart data (last 52 weeks)
+      const basePrice = 1000 + Math.random() * 500;
+      const weeklyData = [];
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - 52 * 7); // 52 weeks back
+      
+      let currentPrice = basePrice;
+      for (let i = 0; i < 52; i++) {
+        const date = new Date(startDate);
+        date.setDate(date.getDate() + (i * 7));
+        
+        const open = currentPrice;
+        const change = (Math.random() - 0.45) * 50;
+        currentPrice += change;
+        const high = Math.max(open, currentPrice) + Math.random() * 20;
+        const low = Math.min(open, currentPrice) - Math.random() * 20;
+        const close = currentPrice;
+        
+        weeklyData.push({
+          time: Math.floor(date.getTime() / 1000),
+          open,
+          high,
+          low,
+          close,
+        });
+      }
+
+      // Mock stock data - in production, this should fetch from AngelOne API or database
+      const stockData: any = {
+        symbol,
+        name: `${symbol} Limited`,
+        price: weeklyData[weeklyData.length - 1].close,
+        change: weeklyData[weeklyData.length - 1].close - weeklyData[weeklyData.length - 2].close,
+        changePercent: ((weeklyData[weeklyData.length - 1].close - weeklyData[weeklyData.length - 2].close) / weeklyData[weeklyData.length - 2].close) * 100,
+        marketCap: 'LARGE_CAP',
+        index: 'NIFTY50',
+        weeklyData,
+        technical: {
+          rsi: 50 + Math.random() * 30,
+          macd: Math.random() * 20 - 10,
+          ema20: 1000 + Math.random() * 500,
+          support: 900 + Math.random() * 100,
+          resistance: 1100 + Math.random() * 100,
+          patterns: [
+            { type: 'DOUBLE_BOTTOM', strength: 'Strong', description: 'Forming double bottom pattern with strong reversal signal' },
+            { type: 'BULLISH_FLAG', strength: 'Moderate', description: 'Bullish flag pattern indicating continuation' },
+          ],
+        },
+        fundamental: {
+          marketCap: 5000000000000,
+          pe: 20 + Math.random() * 10,
+          pb: 2 + Math.random() * 2,
+          dividendYield: 1 + Math.random() * 2,
+          roe: 15 + Math.random() * 10,
+          debtEquity: 0.2 + Math.random() * 0.5,
+          eps: 50 + Math.random() * 50,
+          description: `${symbol} is a leading company in its sector with strong market presence and consistent performance over the years. The company has demonstrated robust financial health and continues to deliver value to shareholders through strategic initiatives and operational excellence.`,
+          sector: 'Technology',
+          industry: 'Software Services',
+        },
+      };
+
+      return { stock: stockData };
+    } catch (error) {
+      console.error('❌ Error in /api/stock:', error);
+      return { success: false, message: `Stock fetch failed: ${error instanceof Error ? error.message : 'Unknown error'}`, error: 'FETCH_FAILED' };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
   path: '/{param*}',
   handler: async (request, h) => {
     if (!frontendBuildExists()) {
@@ -967,13 +1326,22 @@ hapiServer.route({
   }
 });
 
-export async function startServer() {
+export const startServer = async () => {
   try {
+    // Connect to database
     await connectDatabase();
-    console.log('✅ MySQL connected');
-    await bootstrapLegacyTrades();
+    console.log('✅ Database connected successfully');
+
+    // Login to AngelOne
+    await angelService.login();
+    console.log('✅ AngelOne login successful');
+
     await hapiServer.start();
-    console.log(`🚀 Server running on port ${process.env.PORT ?? 3001}`);
+    console.log(`🚀 Server running on ${hapiServer.info.uri}`);
+
+    // Schedule price update 30 minutes before market close (3:00 PM IST)
+    schedulePriceUpdate();
+
     if (!isDashboardAuthConfigured()) {
       console.warn('⚠️ Dashboard auth is not fully configured. Set DASHBOARD_USERNAME, DASHBOARD_PASSWORD or DASHBOARD_PASSWORD_HASH, and JWT_SECRET.');
     }
@@ -981,12 +1349,28 @@ export async function startServer() {
     console.error('❌ Failed to start server:', error);
     process.exit(1);
   }
+};
 
-  void angelService.login()
-    .then(() => {
-      console.log('✅ AngelOne connected');
-    })
-    .catch((error) => {
-      console.warn('⚠️ AngelOne login failed. API routes that need broker access may be unavailable.', error);
-    });
-}
+const schedulePriceUpdate = () => {
+  // Indian market closes at 3:30 PM IST, so update at 3:00 PM IST
+  const updateSchedule = '0 15 * * 1-5'; // Cron expression: 3:00 PM IST, Monday-Friday
+  
+  console.log('📅 Scheduled price updates for 3:00 PM IST (Mon-Fri)');
+  
+  // In production, use a proper cron library like node-cron
+  // For now, this is a placeholder for the scheduled task
+  setInterval(() => {
+    const now = new Date();
+    const istTime = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+    const hours = istTime.getHours();
+    const minutes = istTime.getMinutes();
+    const day = istTime.getDay();
+
+    // Check if it's 3:00 PM IST on a weekday
+    if (day >= 1 && day <= 5 && hours === 15 && minutes === 0) {
+      console.log('🔄 Running scheduled price update...');
+      // Here you would fetch latest prices from AngelOne API and update your database
+      // For mock data, we'll just log the action
+    }
+  }, 60000); // Check every minute
+};

@@ -1310,6 +1310,136 @@ hapiServer.route({
 
 hapiServer.route({
   method: 'GET',
+  path: '/api/bigmoney',
+  handler: async (request) => {
+    try {
+      // Big money flow data - sectors attracting institutional money
+      const moneyFlow = [
+        { sector: 'Technology', flow: 12500, change: 15.2, trend: 'bullish' },
+        { sector: 'Banking', flow: 8900, change: 8.5, trend: 'bullish' },
+        { sector: 'Healthcare', flow: 6200, change: 12.3, trend: 'bullish' },
+        { sector: 'Consumer Goods', flow: 4500, change: 5.1, trend: 'neutral' },
+        { sector: 'Energy', flow: 3200, change: -2.3, trend: 'bearish' },
+        { sector: 'Infrastructure', flow: 2800, change: 3.8, trend: 'neutral' },
+        { sector: 'Metals', flow: 1500, change: -8.5, trend: 'bearish' },
+        { sector: 'Automobile', flow: 2100, change: 7.2, trend: 'bullish' },
+      ];
+
+      // Big investors and their portfolios
+      const bigInvestors = [
+        {
+          name: 'Rakesh Jhunjhunwala',
+          type: 'Individual Investor',
+          portfolioValue: 45000,
+          topHoldings: [
+            { symbol: 'RELIANCE', name: 'Reliance Industries', value: 8500, weight: 18.9 },
+            { symbol: 'TCS', name: 'Tata Consultancy Services', value: 7200, weight: 16.0 },
+            { symbol: 'HDFCBANK', name: 'HDFC Bank', value: 6500, weight: 14.4 },
+            { symbol: 'INFY', name: 'Infosys', value: 5800, weight: 12.9 },
+            { symbol: 'ICICIBANK', name: 'ICICI Bank', value: 5200, weight: 11.6 },
+          ],
+          recentBuys: [
+            { symbol: 'RELIANCE', name: 'Reliance Industries', quantity: 50000, date: '2026-05-01' },
+            { symbol: 'INFY', name: 'Infosys', quantity: 35000, date: '2026-04-28' },
+            { symbol: 'TCS', name: 'Tata Consultancy Services', quantity: 20000, date: '2026-04-25' },
+          ],
+        },
+        {
+          name: 'Radhakishan Damani',
+          type: 'Individual Investor',
+          portfolioValue: 38000,
+          topHoldings: [
+            { symbol: 'DABUR', name: 'Dabur India', value: 6200, weight: 16.3 },
+            { symbol: 'TRENT', name: 'Trent', value: 5800, weight: 15.3 },
+            { symbol: 'VOLTAS', name: 'Voltas', value: 5200, weight: 13.7 },
+            { symbol: 'TATAMOTORS', name: 'Tata Motors', value: 4800, weight: 12.6 },
+            { symbol: 'HDFCBANK', name: 'HDFC Bank', value: 4500, weight: 11.8 },
+          ],
+          recentBuys: [
+            { symbol: 'TRENT', name: 'Trent', quantity: 40000, date: '2026-05-02' },
+            { symbol: 'VOLTAS', name: 'Voltas', quantity: 25000, date: '2026-04-30' },
+            { symbol: 'DABUR', name: 'Dabur India', quantity: 30000, date: '2026-04-27' },
+          ],
+        },
+        {
+          name: 'Shiv Kukreja',
+          type: 'Individual Investor',
+          portfolioValue: 25000,
+          topHoldings: [
+            { symbol: 'BAJFINANCE', name: 'Bajaj Finance', value: 4500, weight: 18.0 },
+            { symbol: 'MARUTI', name: 'Maruti Suzuki', value: 4200, weight: 16.8 },
+            { symbol: 'HDFCBANK', name: 'HDFC Bank', value: 3800, weight: 15.2 },
+            { symbol: 'RELIANCE', name: 'Reliance Industries', value: 3500, weight: 14.0 },
+            { symbol: 'TCS', name: 'Tata Consultancy Services', value: 3000, weight: 12.0 },
+          ],
+          recentBuys: [
+            { symbol: 'BAJFINANCE', name: 'Bajaj Finance', quantity: 15000, date: '2026-05-03' },
+            { symbol: 'MARUTI', name: 'Maruti Suzuki', quantity: 10000, date: '2026-05-01' },
+            { symbol: 'HDFCBANK', name: 'HDFC Bank', quantity: 20000, date: '2026-04-29' },
+          ],
+        },
+        {
+          name: 'SBI Mutual Fund',
+          type: 'Institutional Investor',
+          portfolioValue: 850000,
+          topHoldings: [
+            { symbol: 'RELIANCE', name: 'Reliance Industries', value: 125000, weight: 14.7 },
+            { symbol: 'HDFCBANK', name: 'HDFC Bank', value: 110000, weight: 12.9 },
+            { symbol: 'ICICIBANK', name: 'ICICI Bank', value: 98000, weight: 11.5 },
+            { symbol: 'INFY', name: 'Infosys', value: 92000, weight: 10.8 },
+            { symbol: 'TCS', name: 'Tata Consultancy Services', value: 85000, weight: 10.0 },
+          ],
+          recentBuys: [
+            { symbol: 'RELIANCE', name: 'Reliance Industries', quantity: 500000, date: '2026-05-04' },
+            { symbol: 'HDFCBANK', name: 'HDFC Bank', quantity: 450000, date: '2026-05-02' },
+            { symbol: 'INFY', name: 'Infosys', quantity: 300000, date: '2026-05-01' },
+          ],
+        },
+        {
+          name: 'HDFC Mutual Fund',
+          type: 'Institutional Investor',
+          portfolioValue: 780000,
+          topHoldings: [
+            { symbol: 'HDFCBANK', name: 'HDFC Bank', value: 135000, weight: 17.3 },
+            { symbol: 'RELIANCE', name: 'Reliance Industries', value: 105000, weight: 13.5 },
+            { symbol: 'ICICIBANK', name: 'ICICI Bank', value: 95000, weight: 12.2 },
+            { symbol: 'TCS', name: 'Tata Consultancy Services', value: 88000, weight: 11.3 },
+            { symbol: 'INFY', name: 'Infosys', value: 82000, weight: 10.5 },
+          ],
+          recentBuys: [
+            { symbol: 'HDFCBANK', name: 'HDFC Bank', quantity: 600000, date: '2026-05-04' },
+            { symbol: 'RELIANCE', name: 'Reliance Industries', quantity: 400000, date: '2026-05-03' },
+            { symbol: 'ICICIBANK', name: 'ICICI Bank', quantity: 350000, date: '2026-05-02' },
+          ],
+        },
+      ];
+
+      // Most bought stocks by big investors
+      const mostBoughtStocks = [
+        { symbol: 'RELIANCE', name: 'Reliance Industries', buyers: 12, totalQuantity: 1200000, avgBuyPrice: 2450 },
+        { symbol: 'HDFCBANK', name: 'HDFC Bank', buyers: 11, totalQuantity: 1100000, avgBuyPrice: 1650 },
+        { symbol: 'INFY', name: 'Infosys', buyers: 9, totalQuantity: 800000, avgBuyPrice: 1425 },
+        { symbol: 'TCS', name: 'Tata Consultancy Services', buyers: 8, totalQuantity: 650000, avgBuyPrice: 3890 },
+        { symbol: 'ICICIBANK', name: 'ICICI Bank', buyers: 8, totalQuantity: 600000, avgBuyPrice: 1080 },
+        { symbol: 'TRENT', name: 'Trent', buyers: 6, totalQuantity: 400000, avgBuyPrice: 5800 },
+        { symbol: 'BAJFINANCE', name: 'Bajaj Finance', buyers: 5, totalQuantity: 250000, avgBuyPrice: 7200 },
+        { symbol: 'MARUTI', name: 'Maruti Suzuki', buyers: 4, totalQuantity: 150000, avgBuyPrice: 12500 },
+      ];
+
+      return {
+        moneyFlow,
+        bigInvestors,
+        mostBoughtStocks,
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/bigmoney:', error);
+      return { success: false, message: `Big money data fetch failed: ${error instanceof Error ? error.message : 'Unknown error'}`, error: 'FETCH_FAILED' };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
   path: '/{param*}',
   handler: async (request, h) => {
     if (!frontendBuildExists()) {

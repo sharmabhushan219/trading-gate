@@ -25,6 +25,7 @@ import PsychologyAltIcon from '@mui/icons-material/PsychologyAlt'
 import BoltIcon from '@mui/icons-material/Bolt'
 import LogoutIcon from '@mui/icons-material/Logout'
 import ListIcon from '@mui/icons-material/List'
+import AccountBalanceIcon from '@mui/icons-material/AccountBalance'
 import { useAuth } from '../../auth/AuthProvider'
 import OptionChain from '../Charts/OptionChain'
 import { useLivePriceStream } from '../../hooks/useLivePriceStream'
@@ -416,6 +417,14 @@ const TradingGate = () => {
                     size="small"
                 >
                     Watchlist
+                </Button>
+                <Button
+                    startIcon={<AccountBalanceIcon />}
+                    onClick={() => navigate('/bigmoney')}
+                    variant="outlined"
+                    size="small"
+                >
+                    Big Money
                 </Button>
             </Box>
             {!activeTrade && dataUpdatedAt && (

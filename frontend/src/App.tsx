@@ -1,18 +1,19 @@
-import { ThemeProvider, createTheme, CssBaseline } from '@mui/material'
-import { Routes, Route, Navigate } from 'react-router-dom'
-import { useState, useMemo } from 'react'
-import { ErrorBoundary } from './components/ErrorBoundary'
-import TradingGate from './components/Gate/TradingGate'
-import ChartPage from './pages/ChartPage'
-import JournalPage from './pages/JournalPage'
-import LoginPage from './pages/LoginPage'
-import WatchlistPage from './pages/WatchlistPage'
-import StockDetailPage from './pages/StockDetailPage'
-import { AuthProvider } from './auth/AuthProvider'
-import ProtectedRoute from './components/auth/ProtectedRoute'
+import { useState, useMemo } from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { ThemeProvider, createTheme } from '@mui/material/styles';
+import CssBaseline from '@mui/material/CssBaseline';
+import { AuthProvider } from './auth/AuthProvider';
+import LoginPage from './pages/LoginPage';
+import TradingGate from './components/Gate/TradingGate';
+import ChartPage from './pages/ChartPage';
+import JournalPage from './pages/JournalPage';
+import WatchlistPage from './pages/WatchlistPage';
+import StockDetailPage from './pages/StockDetailPage';
+import BigMoneyPage from './pages/BigMoneyPage';
+import ProtectedRoute from './components/auth/ProtectedRoute';
 
 const App = () => {
-  const [mode] = useState<'dark' | 'light'>('dark')
+  const [mode] = useState<'dark' | 'light'>('dark');
 
   const theme = useMemo(() => createTheme({
     palette: {
@@ -22,28 +23,27 @@ const App = () => {
         paper: mode === 'dark' ? '#141414' : '#ffffff',
       }
     }
-  }), [mode])
+  }), [mode]);
 
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <AuthProvider>
-        <ErrorBoundary>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route element={<ProtectedRoute />}>
-              <Route path="/" element={<TradingGate />} />
-              <Route path="/chart" element={<ChartPage />} />
-              <Route path="/journal" element={<JournalPage />} />
-              <Route path="/watchlist" element={<WatchlistPage />} />
-              <Route path="/stock/:symbol" element={<StockDetailPage />} />
-            </Route>
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </ErrorBoundary>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route element={<ProtectedRoute />}>
+            <Route path="/" element={<TradingGate />} />
+            <Route path="/chart" element={<ChartPage />} />
+            <Route path="/journal" element={<JournalPage />} />
+            <Route path="/watchlist" element={<WatchlistPage />} />
+            <Route path="/stock/:symbol" element={<StockDetailPage />} />
+            <Route path="/bigmoney" element={<BigMoneyPage />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
       </AuthProvider>
     </ThemeProvider>
-  )
-}
+  );
+};
 
 export default App

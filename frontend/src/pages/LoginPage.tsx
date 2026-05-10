@@ -6,6 +6,7 @@ import {
   Button,
   CircularProgress,
   Container,
+  Link,
   Paper,
   TextField,
   Typography,
@@ -22,7 +23,7 @@ const LoginPage = () => {
   const [errorMessage, setErrorMessage] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const redirectTarget = typeof location.state?.from === 'string' ? location.state.from : '/'
+  const redirectTarget = typeof location.state?.from === 'string' ? location.state.from : '/portfolio'
 
   if (status === 'authenticated') {
     return <Navigate to={redirectTarget} replace />
@@ -34,7 +35,7 @@ const LoginPage = () => {
     setIsSubmitting(true)
 
     try {
-      await login(username.trim(), password)
+      await login(username.trim(), password.trim())
       navigate(redirectTarget, { replace: true })
     } catch (error) {
       if (axios.isAxiosError(error)) {
@@ -121,6 +122,18 @@ const LoginPage = () => {
             >
               {isSubmitting ? <CircularProgress size={22} sx={{ color: '#fff' }} /> : 'Log In'}
             </Button>
+            <Box sx={{ mt: 2, textAlign: 'center' }}>
+              <Typography variant="body2" color="text.secondary">
+                Don't have an account?{' '}
+                <Link
+                  component="button"
+                  onClick={() => navigate('/register')}
+                  sx={{ color: '#26a69a', fontWeight: 600, '&:hover': { color: '#1f8b81' } }}
+                >
+                  Register
+                </Link>
+              </Typography>
+            </Box>
           </Box>
         </Paper>
       </Container>

@@ -76,11 +76,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, [])
 
   const login = async (usernameInput: string, password: string) => {
+    console.log('🔐 Frontend login attempt for:', usernameInput)
     const response = await loginToDashboard(usernameInput, password)
+    console.log('📦 Login response:', response)
     setStoredAuthToken(response.token)
     setUsername(response.user.username)
     setStatus('authenticated')
     queryClient.clear()
+    console.log('✅ Frontend login successful')
   }
 
   const logout = () => {

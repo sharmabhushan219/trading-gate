@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
     Box, Typography, Button, Paper, Chip, Divider,
-    CircularProgress, Alert, Tabs, Tab
+    CircularProgress, Alert, Tabs, Tab, TextField
 } from '@mui/material';
 import { useNavigate, useParams } from 'react-router-dom';
 import LogoutIcon from '@mui/icons-material/Logout';
@@ -11,7 +11,7 @@ import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import ShowChartIcon from '@mui/icons-material/ShowChart';
 import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
 import { useAuth } from '../auth/AuthProvider';
-import { api } from '../services/gateApi';
+import { api, buyStock, sellStock } from '../services/gateApi';
 import { createChart, CandlestickSeries } from 'lightweight-charts';
 import type { IChartApi, ISeriesApi, CandlestickData } from 'lightweight-charts';
 
@@ -35,9 +35,12 @@ const StockDetailPage = () => {
     const { symbol } = useParams<{ symbol: string }>();
     const { logout } = useAuth();
     const [tabValue, setTabValue] = useState(0);
+    const [timeframe, setTimeframe] = useState<'1D' | '1W' | '1M'>('1W');
+    const [quantity, setQuantity] = useState(1);
     const chartContainerRef = useRef<HTMLDivElement>(null);
     const chartRef = useRef<IChartApi | null>(null);
     const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
+    const queryClient = useQueryClient();
 
     const { data: stockData, isLoading, error } = useQuery({
         queryKey: ['stockDetail', symbol],
@@ -45,8 +48,49 @@ const StockDetailPage = () => {
         enabled: !!symbol,
     });
 
+    const buyMutation = useMutation({
+        mutationFn: () => buyStock(symbol!, quantity, stockData?.stock?.price || 0),
+        onSuccess: () => {
+            alert('Buy order placed successfully!');
+            queryClient.invalidateQueries({ queryKey: ['portfolio'] });
+            queryClient.invalidateQueries({ queryKey: ['positions'] });
+        },
+        onError: (error) => {
+            alert(`Failed to place buy order: ${error instanceof Error ? error.message : 'Unknown error'}`);
+        },
+    });
+
+    const sellMutation = useMutation({
+        mutationFn: () => sellStock(symbol!, quantity, stockData?.stock?.price || 0),
+        onSuccess: () => {
+            alert('Sell order placed successfully!');
+            queryClient.invalidateQueries({ queryKey: ['portfolio'] });
+            queryClient.invalidateQueries({ queryKey: ['positions'] });
+        },
+        onError: (error) => {
+            alert(`Failed to place sell order: ${error instanceof Error ? error.message : 'Unknown error'}`);
+        },
+    });
+
+    // Get chart data based on selected timeframe
+    const getChartData = () => {
+        if (!stockData?.stock) return [];
+        
+        switch (timeframe) {
+            case '1D':
+                return stockData.stock.dailyData || [];
+            case '1W':
+                return stockData.stock.weeklyData || [];
+            case '1M':
+                return stockData.stock.monthlyData || [];
+            default:
+                return stockData.stock.weeklyData || [];
+        }
+    };
+
     useEffect(() => {
-        if (!stockData?.stock?.weeklyData || tabValue !== 0) return;
+        const chartData = getChartData();
+        if (chartData.length === 0 || tabValue !== 0) return;
 
         const container = chartContainerRef.current;
         if (!container) return;
@@ -88,7 +132,16 @@ const StockDetailPage = () => {
             wickDownColor: '#ef5350',
         });
 
-        candlestickSeries.setData(stockData.stock.weeklyData as CandlestickData[]);
+        // Convert data to the format expected by lightweight-charts
+        const formattedData = chartData.map(item => ({
+            time: item.timestamp,
+            open: item.open,
+            high: item.high,
+            low: item.low,
+            close: item.close,
+        }));
+
+        candlestickSeries.setData(formattedData);
 
         chart.timeScale().fitContent();
 
@@ -101,7 +154,7 @@ const StockDetailPage = () => {
                 chartRef.current = null;
             }
         };
-    }, [stockData, tabValue]);
+    }, [stockData, tabValue, timeframe]);
 
     const handleTabChange = (_event: React.SyntheticEvent, newValue: number) => {
         setTabValue(newValue);
@@ -144,8 +197,8 @@ const StockDetailPage = () => {
     return (
         <Box sx={{ minHeight: '100vh', bgcolor: '#0a0a0a', display: 'flex', flexDirection: 'column' }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', p: 2, bgcolor: '#141414', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-                <Button onClick={() => navigate('/watchlist')} startIcon={<ArrowBackIcon />}>
-                    Back to Watchlist
+                <Button onClick={() => navigate('/allstocks')} startIcon={<ArrowBackIcon />}>
+                    Back to All Stocks
                 </Button>
                 <Button startIcon={<LogoutIcon />} onClick={logout}>
                     Logout
@@ -195,17 +248,55 @@ const StockDetailPage = () => {
 
             {/* Chart Tab */}
             <TabPanel value={tabValue} index={0}>
-                <Box sx={{ p: 3, flex: 1 }}>
-                    <Typography variant="h6" fontWeight={600} sx={{ mb: 2 }}>
-                        Weekly Chart
-                    </Typography>
-                    <Box 
-                        ref={chartContainerRef}
+                {/* Timeframe Selector */}
+                <Box sx={{ px: 3, py: 2, display: 'flex', gap: 1 }}>
+                    <Button
+                        variant={timeframe === '1D' ? 'contained' : 'outlined'}
+                        size="small"
+                        onClick={() => setTimeframe('1D')}
                         sx={{ 
-                            height: '60vh', 
-                            bgcolor: '#141414', 
-                            border: '1px solid rgba(255,255,255,0.08)', 
-                            borderRadius: 1 
+                            color: timeframe === '1D' ? '#000' : '#fff',
+                            borderColor: 'rgba(255,255,255,0.3)',
+                            '&:hover': { borderColor: 'rgba(255,255,255,0.5)' }
+                        }}
+                    >
+                        1D
+                    </Button>
+                    <Button
+                        variant={timeframe === '1W' ? 'contained' : 'outlined'}
+                        size="small"
+                        onClick={() => setTimeframe('1W')}
+                        sx={{ 
+                            color: timeframe === '1W' ? '#000' : '#fff',
+                            borderColor: 'rgba(255,255,255,0.3)',
+                            '&:hover': { borderColor: 'rgba(255,255,255,0.5)' }
+                        }}
+                    >
+                        1W
+                    </Button>
+                    <Button
+                        variant={timeframe === '1M' ? 'contained' : 'outlined'}
+                        size="small"
+                        onClick={() => setTimeframe('1M')}
+                        sx={{ 
+                            color: timeframe === '1M' ? '#000' : '#fff',
+                            borderColor: 'rgba(255,255,255,0.3)',
+                            '&:hover': { borderColor: 'rgba(255,255,255,0.5)' }
+                        }}
+                    >
+                        1M
+                    </Button>
+                </Box>
+
+                {/* Chart Container */}
+                <Box sx={{ px: 3, pb: 3 }}>
+                    <Box
+                        ref={chartContainerRef}
+                        sx={{
+                            height: 400,
+                            bgcolor: '#141414',
+                            borderRadius: 1,
+                            border: '1px solid rgba(255,255,255,0.1)',
                         }}
                     />
                 </Box>
@@ -225,11 +316,11 @@ const StockDetailPage = () => {
                                 </Box>
                                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                                     {[
-                                        { label: 'RSI (14)', value: stock.technical?.rsi || 65, signal: 'Neutral' },
-                                        { label: 'MACD', value: stock.technical?.macd || 12.5, signal: 'Bullish' },
-                                        { label: 'EMA (20)', value: stock.technical?.ema20 || 2450, signal: 'Above' },
-                                        { label: 'Support', value: stock.technical?.support || 2350, signal: '' },
-                                        { label: 'Resistance', value: stock.technical?.resistance || 2550, signal: '' },
+                                        { label: 'RSI (14)', value: stock.rsi || 65, signal: 'Neutral' },
+                                        { label: 'MACD', value: stock.macd || 12.5, signal: 'Bullish' },
+                                        { label: 'EMA (20)', value: stock.ema20 || 2450, signal: 'Above' },
+                                        { label: 'Support', value: stock.support || 2350, signal: '' },
+                                        { label: 'Resistance', value: stock.resistance || 2550, signal: '' },
                                     ].map((indicator) => (
                                         <Box key={indicator.label} sx={{ display: 'flex', justifyContent: 'space-between', py: 1, borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
                                             <Typography variant="body2" color="text.secondary">
@@ -274,7 +365,7 @@ const StockDetailPage = () => {
                                     </Typography>
                                 </Box>
                                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                                    {stock.technical?.patterns?.map((pattern: any) => (
+                                    {stock.patterns?.map((pattern: any) => (
                                         <Box 
                                             key={pattern.type}
                                             sx={{ 
@@ -374,12 +465,12 @@ const StockDetailPage = () => {
                 </Box>
             </TabPanel>
 
-            {/* Buy Button Section */}
+            {/* Buy/Sell Button Section */}
             <Box sx={{ p: 3, bgcolor: '#141414', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
                     <Box>
                         <Typography variant="h6" fontWeight={600}>
-                            Buy {stock.symbol}
+                            Trade {stock.symbol}
                         </Typography>
                         <Typography variant="body2" color="text.secondary">
                             Current price: ₹{stock.price.toFixed(2)}
@@ -389,28 +480,46 @@ const StockDetailPage = () => {
                         <Typography variant="body2" color="text.secondary">
                             Quantity:
                         </Typography>
-                        <input 
-                            type="number" 
-                            defaultValue={1} 
-                            min={1}
-                            style={{ 
-                                padding: '8px 12px', 
-                                borderRadius: '4px', 
-                                border: '1px solid rgba(255,255,255,0.2)', 
-                                backgroundColor: '#0a0a0a', 
-                                color: '#fff',
-                                width: '80px'
+                        <TextField
+                            type="number"
+                            value={quantity}
+                            onChange={(e) => setQuantity(Math.max(1, parseInt(e.target.value) || 1))}
+                            inputProps={{ min: 1, style: { width: '80px', padding: '8px' } }}
+                            sx={{
+                                '& .MuiOutlinedInput-root': {
+                                    '& fieldset': { borderColor: 'rgba(255,255,255,0.2)' },
+                                    '&:hover fieldset': { borderColor: 'rgba(255,255,255,0.3)' },
+                                },
+                                '& .MuiOutlinedInput-input': {
+                                    color: '#fff',
+                                    backgroundColor: '#0a0a0a',
+                                },
                             }}
                         />
                         <Button 
                             variant="contained" 
                             startIcon={<ShoppingCartIcon />}
+                            onClick={() => buyMutation.mutate()}
+                            disabled={buyMutation.isPending}
                             sx={{ 
                                 bgcolor: '#26a69a',
-                                '&:hover': { bgcolor: '#229a8a' }
+                                '&:hover': { bgcolor: '#229a8a' },
+                                '&:disabled': { bgcolor: 'rgba(38,166,154,0.5)' }
                             }}
                         >
-                            Buy Now
+                            {buyMutation.isPending ? 'Buying...' : 'Buy'}
+                        </Button>
+                        <Button 
+                            variant="contained" 
+                            onClick={() => sellMutation.mutate()}
+                            disabled={sellMutation.isPending}
+                            sx={{ 
+                                bgcolor: '#ef5350',
+                                '&:hover': { bgcolor: '#d32f2f' },
+                                '&:disabled': { bgcolor: 'rgba(239,83,80,0.5)' }
+                            }}
+                        >
+                            {sellMutation.isPending ? 'Selling...' : 'Sell'}
                         </Button>
                     </Box>
                 </Box>

@@ -160,6 +160,21 @@ export const fetchSession = async (): Promise<SessionResponse> => {
   return response.data
 }
 
+export const fetchBigMoney = async () => {
+  const response = await api.get('/api/bigmoney');
+  return response.data;
+};
+
+export const fetchPortfolio = async () => {
+  const response = await api.get('/api/portfolio');
+  return response.data;
+};
+
+export const fetchPositions = async () => {
+  const response = await api.get('/api/positions');
+  return response.data;
+};
+
 export const fetchTrades = async () => {
   const response = await api.get('/api/trades')
   return response.data
@@ -167,6 +182,37 @@ export const fetchTrades = async () => {
 
 export const closeTrade = async (tradeId: string) => {
   const response = await api.post(`/api/trades/${tradeId}/close`)
+  return response.data
+}
+
+export const buyStock = async (symbol: string, quantity: number, price: number) => {
+  const response = await api.post('/api/trade/buy', { symbol, quantity, price })
+  return response.data
+}
+
+export const sellStock = async (symbol: string, quantity: number, price: number) => {
+  const response = await api.post('/api/trade/sell', { symbol, quantity, price })
+  return response.data
+}
+
+// Hot stocks API functions
+export const fetchHotStocks = async (): Promise<Stock[]> => {
+  const response = await api.get('/api/hotstocks')
+  return response.data
+}
+
+export const addHotStock = async (stock: Stock): Promise<{ success: boolean; stock?: Stock; message?: string }> => {
+  const response = await api.post('/api/hotstocks', stock)
+  return response.data
+}
+
+export const removeHotStock = async (symbol: string): Promise<{ success: boolean; message?: string }> => {
+  const response = await api.delete(`/api/hotstocks/${symbol}`)
+  return response.data
+}
+
+export const clearAllHotStocks = async (): Promise<{ success: boolean; message?: string }> => {
+  const response = await api.delete('/api/hotstocks')
   return response.data
 }
 
@@ -180,16 +226,6 @@ export const fetchChartData = async () => {
   return response.data
 }
 
-export const fetchExpiries = async () => {
-  const response = await api.get('/api/expiries')
-  return response.data
-}
-
-export const fetchOptionChain = async (expiry: string) => {
-  const response = await api.get('/api/option-chain', { params: { expiry } })
-  return response.data
-}
-
 export interface Stock {
   symbol: string;
   name: string;
@@ -198,10 +234,11 @@ export interface Stock {
   changePercent: number;
   volume: number;
   index: string;
-  marketCap: 'LARGE_CAP' | 'MID_CAP' | 'SMALL_CAP';
-  bullish?: boolean;
-  nearATH?: boolean;
-  high52Week?: number;
+  marketCap: string;
+  exchange: string;
+  bullish: boolean;
+  nearATH: boolean;
+  high52Week: number;
 }
 
 export interface PatternStock {

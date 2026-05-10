@@ -1,191 +1,265 @@
-import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import {
     Container, Typography, Paper, Box,
-    Button, Chip, Alert, ToggleButton, ToggleButtonGroup
+    Button, Chip, Alert
 } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import LogoutIcon from '@mui/icons-material/Logout';
-import { closeTrade as closeTradeRequest, fetchTrades } from '../services/gateApi';
+import { fetchPortfolio, fetchPositions } from '../services/gateApi';
 import { useAuth } from '../auth/AuthProvider';
 
 const JournalPage = () => {
     const navigate = useNavigate();
-    const queryClient = useQueryClient();
-    const [showPaper, setShowPaper] = useState(true);
     const { logout } = useAuth();
 
-    const { data: trades = [], isLoading } = useQuery({
-        queryKey: ['trades'],
-        queryFn: fetchTrades,
-        refetchInterval: 15000 // refresh every 15 seconds
+    const { data: portfolioData } = useQuery({
+        queryKey: ['portfolio'],
+        queryFn: fetchPortfolio,
+        refetchInterval: 30000 // refresh every 30 seconds
     });
 
-    const closeTrade = useMutation({
-        mutationFn: async ({ id }: { id: string }) => {
-            return closeTradeRequest(id);
-        },
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['trades'] });
-        }
+    const { data: positionsData } = useQuery({
+        queryKey: ['positions'],
+        queryFn: fetchPositions,
+        refetchInterval: 30000 // refresh every 30 seconds
     });
 
-    const filteredTrades = trades.filter((t: any) => t.isPaper === showPaper);
+    const holdings = portfolioData?.holdings || [];
+    const positions = positionsData?.positions || [];
+    const metrics = portfolioData?.metrics;
 
-    const totalPnL = filteredTrades
-        .filter((t: any) => t.pnl !== undefined)
-        .reduce((sum: number, t: any) => sum + t.pnl, 0);
-
-    if (isLoading) return <Typography>Loading...</Typography>;
+    const totalInvestment = metrics?.totalInvestment || 0;
+    const currentValue = metrics?.currentValue || 0;
+    const totalPnL = metrics?.totalPnL || 0;
+    const totalPnLPercent = metrics?.totalPnLPercent || 0;
 
     return (
-        <Container maxWidth="md" sx={{ py: 4 }}>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
-                <Button onClick={() => navigate('/')}>
-                    ← Back to Gate
+        <Container maxWidth="md" sx={{ py: 4, minHeight: '100vh', bgcolor: '#0a0a0a' }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 3 }}>
+                <Button onClick={() => navigate('/portfolio')}>
+                    ← Back to Portfolio
                 </Button>
                 <Button startIcon={<LogoutIcon />} onClick={logout}>
                     Logout
                 </Button>
             </Box>
 
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-                <Typography variant="h5" fontWeight={700}>
-                    Trade Journal
+            <Typography variant="h4" fontWeight={700} sx={{ mb: 3 }}>
+                Portfolio Journal
+            </Typography>
+
+            {/* Portfolio Summary */}
+            <Paper sx={{ p: 3, mb: 3, bgcolor: '#141414', border: '1px solid rgba(255,255,255,0.08)' }}>
+                <Typography variant="h6" fontWeight={600} sx={{ mb: 2 }}>
+                    Portfolio Summary
                 </Typography>
-                <ToggleButtonGroup
-                    value={showPaper ? 'paper' : 'real'}
-                    exclusive
-                    onChange={(e, value) => {
-                        if (value !== null) {
-                            console.log(e);
-                            setShowPaper(value === 'paper');
-                        }
-                    }}
-                    aria-label="trade type"
-                >
-                    <ToggleButton value="paper" aria-label="paper trades">
-                        📝 Paper
-                    </ToggleButton>
-                    <ToggleButton value="real" aria-label="real trades">
-                        💰 Real
-                    </ToggleButton>
-                </ToggleButtonGroup>
-                <Box sx={{ textAlign: 'right' }}>
-                    <Typography variant="caption" color="text.secondary">Total P&L</Typography>
-                    <Typography
-                        variant="h6"
-                        fontWeight={700}
-                        color={totalPnL >= 0 ? '#26a69a' : '#ef5350'}
-                    >
-                        {totalPnL >= 0 ? '+' : ''}₹{totalPnL.toFixed(2)}
-                    </Typography>
+                <Box sx={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
+                    <Box>
+                        <Typography variant="caption" color="text.secondary" display="block">
+                            Total Investment
+                        </Typography>
+                        <Typography variant="h6" fontWeight={700} color="#26a69a">
+                            ₹{totalInvestment.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                        </Typography>
+                    </Box>
+                    <Box>
+                        <Typography variant="caption" color="text.secondary" display="block">
+                            Current Value
+                        </Typography>
+                        <Typography variant="h6" fontWeight={700} color="#26a69a">
+                            ₹{currentValue.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                        </Typography>
+                    </Box>
+                    <Box>
+                        <Typography variant="caption" color="text.secondary" display="block">
+                            Total P&L
+                        </Typography>
+                        <Typography variant="h6" fontWeight={700} color={totalPnL >= 0 ? '#26a69a' : '#ef5350'}>
+                            {totalPnL >= 0 ? '+' : ''}₹{totalPnL.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                        </Typography>
+                    </Box>
+                    <Box>
+                        <Typography variant="caption" color="text.secondary" display="block">
+                            P&L %
+                        </Typography>
+                        <Typography variant="h6" fontWeight={700} color={totalPnLPercent >= 0 ? '#26a69a' : '#ef5350'}>
+                            {totalPnLPercent >= 0 ? '+' : ''}{totalPnLPercent.toFixed(2)}%
+                        </Typography>
+                    </Box>
                 </Box>
-            </Box>
+            </Paper>
 
-            {filteredTrades.length === 0 && (
-                <Alert severity="info">
-                    No {showPaper ? 'paper' : 'real'} trades yet.
+            {/* Holdings */}
+            <Typography variant="h5" fontWeight={600} sx={{ mb: 2 }}>
+                Current Holdings
+            </Typography>
+            {holdings.length === 0 ? (
+                <Alert severity="info" sx={{ mb: 3 }}>
+                    No holdings found.
                 </Alert>
-            )}
-
-            {filteredTrades.map((trade: any) => (
-                <Paper key={trade.id} sx={{
-                    p: 3,
-                    mb: 2,
-                    border: trade.status === 'OPEN'
-                        ? '1px solid rgba(255,152,0,0.3)'
-                        : trade.pnl >= 0
-                            ? '1px solid rgba(38,166,154,0.3)'
-                            : '1px solid rgba(239,83,80,0.3)'
-                }}>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
-                        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-                            <Chip
-                                label={trade.direction}
-                                size="small"
-                                sx={{
-                                    bgcolor: trade.direction === 'LONG'
-                                        ? 'rgba(38,166,154,0.2)'
-                                        : 'rgba(239,83,80,0.2)',
-                                    color: trade.direction === 'LONG' ? '#26a69a' : '#ef5350',
-                                }}
-                            />
-                            <Typography variant="body2" fontWeight={600}>
-                                {trade.symbol}
+            ) : (
+                holdings.map((holding: any) => (
+                    <Paper key={holding.symbol} sx={{
+                        p: 3,
+                        mb: 2,
+                        bgcolor: '#141414',
+                        border: '1px solid rgba(255,255,255,0.08)'
+                    }}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+                            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                                <Typography variant="h6" fontWeight={600}>
+                                    {holding.symbol}
+                                </Typography>
+                                <Chip
+                                    label={holding.exchange}
+                                    size="small"
+                                    sx={{
+                                        bgcolor: holding.exchange === 'NSE' ? 'rgba(38,166,154,0.15)' : 'rgba(255,152,0,0.15)',
+                                        color: holding.exchange === 'NSE' ? '#26a69a' : '#ff9800',
+                                    }}
+                                />
+                            </Box>
+                            <Typography variant="body2" color="text.secondary">
+                                {holding.name}
                             </Typography>
                         </Box>
-                        <Chip
-                            label={trade.status}
-                            size="small"
-                            sx={{
-                                bgcolor: trade.status === 'OPEN'
-                                    ? 'rgba(255,152,0,0.2)'
-                                    : 'rgba(255,255,255,0.1)',
-                                color: trade.status === 'OPEN' ? '#ff9800' : 'text.secondary'
-                            }}
-                        />
-                    </Box>
 
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
-                        {[
-                            { label: 'Entry', value: `₹${trade.entryPrice.toFixed(2)}`, color: '#fff' },
-                            { label: 'SL', value: `₹${trade.stopLoss.toFixed(2)}`, color: '#ef5350' },
-                            { label: 'Target', value: `₹${trade.target.toFixed(2)}`, color: '#26a69a' },
-                            { label: 'Qty', value: trade.quantity, color: '#fff' },
-                        ].map(item => (
-                            <Box key={item.label} sx={{ textAlign: 'center' }}>
+                        <Box sx={{ display: 'flex', gap: 3, flexWrap: 'wrap', mb: 2 }}>
+                            <Box>
                                 <Typography variant="caption" color="text.secondary" display="block">
-                                    {item.label}
+                                    Quantity
                                 </Typography>
-                                <Typography variant="body2" fontWeight={700} sx={{ color: item.color }}>
-                                    {item.value}
+                                <Typography variant="body1" fontWeight={600}>
+                                    {holding.quantity}
                                 </Typography>
                             </Box>
-                        ))}
-                    </Box>
+                            <Box>
+                                <Typography variant="caption" color="text.secondary" display="block">
+                                    Avg Price
+                                </Typography>
+                                <Typography variant="body1" fontWeight={600}>
+                                    ₹{holding.avgPrice.toFixed(2)}
+                                </Typography>
+                            </Box>
+                            <Box>
+                                <Typography variant="caption" color="text.secondary" display="block">
+                                    Current Price
+                                </Typography>
+                                <Typography variant="body1" fontWeight={600}>
+                                    ₹{holding.currentPrice.toFixed(2)}
+                                </Typography>
+                            </Box>
+                            <Box>
+                                <Typography variant="caption" color="text.secondary" display="block">
+                                    Investment
+                                </Typography>
+                                <Typography variant="body1" fontWeight={600}>
+                                    ₹{holding.investment.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                </Typography>
+                            </Box>
+                            <Box>
+                                <Typography variant="caption" color="text.secondary" display="block">
+                                    Current Value
+                                </Typography>
+                                <Typography variant="body1" fontWeight={600}>
+                                    ₹{holding.currentValue.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                </Typography>
+                            </Box>
+                            <Box>
+                                <Typography variant="caption" color="text.secondary" display="block">
+                                    P&L
+                                </Typography>
+                                <Typography variant="body1" fontWeight={600} color={holding.pnl >= 0 ? '#26a69a' : '#ef5350'}>
+                                    {holding.pnl >= 0 ? '+' : ''}₹{holding.pnl.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                    ({holding.pnl >= 0 ? '+' : ''}{holding.pnlPercent.toFixed(2)}%)
+                                </Typography>
+                            </Box>
+                        </Box>
 
-                    {/* P&L for closed trades */}
-                    {trade.status === 'CLOSED' && (
-                        <Box sx={{
-                            p: 1.5,
-                            borderRadius: 1,
-                            bgcolor: trade.pnl >= 0
-                                ? 'rgba(38,166,154,0.1)'
-                                : 'rgba(239,83,80,0.1)',
-                            textAlign: 'center',
-                            mb: 1
-                        }}>
-                            <Typography variant="body1" fontWeight={700}
-                                color={trade.pnl >= 0 ? '#26a69a' : '#ef5350'}>
-                                P&L: {trade.pnl >= 0 ? '+' : ''}₹{trade.pnl.toFixed(2)}
-                            </Typography>
-                            <Typography variant="caption" color="text.secondary">
-                                Exit: ₹{trade.exitPrice.toFixed(2)}
+                        <Typography variant="caption" color="text.secondary">
+                            Sector: {holding.sector}
+                        </Typography>
+                    </Paper>
+                ))
+            )}
+
+            {/* Open Positions */}
+            <Typography variant="h5" fontWeight={600} sx={{ mb: 2, mt: 3 }}>
+                Open Positions
+            </Typography>
+            {positions.length === 0 ? (
+                <Alert severity="info">
+                    No open positions found.
+                </Alert>
+            ) : (
+                positions.map((position: any) => (
+                    <Paper key={position.symbol} sx={{
+                        p: 3,
+                        mb: 2,
+                        bgcolor: '#141414',
+                        border: '1px solid rgba(255,255,255,0.08)'
+                    }}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+                            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                                <Typography variant="h6" fontWeight={600}>
+                                    {position.symbol}
+                                </Typography>
+                                <Chip
+                                    label={position.exchange}
+                                    size="small"
+                                    sx={{
+                                        bgcolor: position.exchange === 'NSE' ? 'rgba(38,166,154,0.15)' : 'rgba(255,152,0,0.15)',
+                                        color: position.exchange === 'NSE' ? '#26a69a' : '#ff9800',
+                                    }}
+                                />
+                            </Box>
+                            <Typography variant="body2" color="text.secondary">
+                                {position.name}
                             </Typography>
                         </Box>
-                    )}
 
-                    {/* Close button for open trades */}
-                    {trade.status === 'OPEN' && (
-                        <Button
-                            fullWidth
-                            variant="outlined"
-                            color="error"
-                            size="small"
-                            onClick={() => {
-                                closeTrade.mutate({ id: trade.id })
-                            }}
-                        >
-                            Close Trade
-                        </Button>
-                    )}
+                        <Box sx={{ display: 'flex', gap: 3, flexWrap: 'wrap', mb: 2 }}>
+                            <Box>
+                                <Typography variant="caption" color="text.secondary" display="block">
+                                    Quantity
+                                </Typography>
+                                <Typography variant="body1" fontWeight={600}>
+                                    {position.quantity}
+                                </Typography>
+                            </Box>
+                            <Box>
+                                <Typography variant="caption" color="text.secondary" display="block">
+                                    Buy Price
+                                </Typography>
+                                <Typography variant="body1" fontWeight={600}>
+                                    ₹{position.buyPrice.toFixed(2)}
+                                </Typography>
+                            </Box>
+                            <Box>
+                                <Typography variant="caption" color="text.secondary" display="block">
+                                    Current Price
+                                </Typography>
+                                <Typography variant="body1" fontWeight={600}>
+                                    ₹{position.currentPrice.toFixed(2)}
+                                </Typography>
+                            </Box>
+                            <Box>
+                                <Typography variant="caption" color="text.secondary" display="block">
+                                    P&L
+                                </Typography>
+                                <Typography variant="body1" fontWeight={600} color={position.pnl >= 0 ? '#26a69a' : '#ef5350'}>
+                                    {position.pnl >= 0 ? '+' : ''}₹{position.pnl.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                    ({position.pnl >= 0 ? '+' : ''}{position.pnlPercent.toFixed(2)}%)
+                                </Typography>
+                            </Box>
+                        </Box>
 
-                    <Typography variant="caption" color="text.secondary">
-                        {new Date(trade.timestamp).toLocaleString('en-IN')}
-                    </Typography>
-                </Paper>
-            ))}
+                        <Typography variant="caption" color="text.secondary">
+                            Product Type: {position.productType}
+                        </Typography>
+                    </Paper>
+                ))
+            )}
         </Container>
     )
 }

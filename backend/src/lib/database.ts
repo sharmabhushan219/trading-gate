@@ -64,7 +64,7 @@ async function ensureDatabaseExists() {
 export async function connectDatabase() {
   await ensureDatabaseExists();
   await sequelize.authenticate();
-  await sequelize.sync();
+  await sequelize.sync({ alter: true });
 }
 
 export default sequelize;

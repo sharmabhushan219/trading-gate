@@ -1,17 +1,20 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-    Typography, Box, Button, Paper, Chip,
-    ToggleButton, ToggleButtonGroup, TextField, InputAdornment, CircularProgress, Alert, Accordion, AccordionSummary, AccordionDetails, Pagination
+    Box, Typography, Button, Paper, Chip, CircularProgress, Alert, Pagination, Dialog, DialogTitle, DialogContent, IconButton,
+    ToggleButtonGroup, ToggleButton, TextField, InputAdornment, Accordion, AccordionSummary, AccordionDetails
 } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import LogoutIcon from '@mui/icons-material/Logout';
-import SearchIcon from '@mui/icons-material/Search';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import ShowChartIcon from '@mui/icons-material/ShowChart';
 import FlagIcon from '@mui/icons-material/Flag';
 import NewReleasesIcon from '@mui/icons-material/NewReleases';
+import AddIcon from '@mui/icons-material/Add';
+import CloseIcon from '@mui/icons-material/Close';
+import DeleteIcon from '@mui/icons-material/Delete';
+import SearchIcon from '@mui/icons-material/Search';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { useAuth } from '../auth/AuthProvider';
 import { fetchWatchlist, type Stock, type WatchlistResponse } from '../services/gateApi';
 
@@ -23,6 +26,8 @@ const WatchlistPage = () => {
     const [selectedIndex, setSelectedIndex] = useState<IndexType>('NIFTY50');
     const [searchQuery, setSearchQuery] = useState('');
     const [page, setPage] = useState(1);
+    const [hotStocks, setHotStocks] = useState<Stock[]>([]);
+    const [hotStocksOpen, setHotStocksOpen] = useState(false);
 
     const { data = { stocks: [], pagination: { page: 1, limit: 50, totalCount: 0, totalPages: 1 }, topPerformers: { LARGE_CAP: [], MID_CAP: [], SMALL_CAP: [] }, patterns: [], athStocks: [] }, isLoading, error } = useQuery({
         queryKey: ['watchlist', selectedIndex, page],
@@ -41,7 +46,18 @@ const WatchlistPage = () => {
     const handleIndexChange = (_event: React.MouseEvent<HTMLElement>, newIndex: IndexType) => {
         if (newIndex !== null) {
             setSelectedIndex(newIndex);
+            setPage(1);
         }
+    };
+
+    const addToHotStocks = (stock: Stock) => {
+        if (!hotStocks.find(s => s.symbol === stock.symbol)) {
+            setHotStocks([...hotStocks, stock]);
+        }
+    };
+
+    const removeFromHotStocks = (symbol: string) => {
+        setHotStocks(hotStocks.filter(s => s.symbol !== symbol));
     };
 
     if (isLoading) {
@@ -86,29 +102,38 @@ const WatchlistPage = () => {
                 {/* Main Content - Stock List */}
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Box sx={{ mb: 3 }}>
-                        <ToggleButtonGroup
-                            value={selectedIndex}
-                            exclusive
-                            onChange={handleIndexChange}
-                            aria-label="index filter"
-                            sx={{ mb: 2 }}
-                        >
-                            <ToggleButton value="NIFTY50" aria-label="Nifty 50">
-                                NIFTY 50
-                            </ToggleButton>
-                            <ToggleButton value="NIFTY100" aria-label="Nifty 100">
-                                NIFTY 100
-                            </ToggleButton>
-                            <ToggleButton value="NIFTY250" aria-label="Nifty 250">
-                                NIFTY 250
-                            </ToggleButton>
-                            <ToggleButton value="NIFTY500" aria-label="Nifty 500">
-                                NIFTY 500
-                            </ToggleButton>
-                            <ToggleButton value="ALL" aria-label="All">
-                                ALL
-                            </ToggleButton>
-                        </ToggleButtonGroup>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+                            <ToggleButtonGroup
+                                value={selectedIndex}
+                                exclusive
+                                onChange={handleIndexChange}
+                                aria-label="index filter"
+                            >
+                                <ToggleButton value="NIFTY50" aria-label="Nifty 50">
+                                    NIFTY 50
+                                </ToggleButton>
+                                <ToggleButton value="NIFTY100" aria-label="Nifty 100">
+                                    NIFTY 100
+                                </ToggleButton>
+                                <ToggleButton value="NIFTY250" aria-label="Nifty 250">
+                                    NIFTY 250
+                                </ToggleButton>
+                                <ToggleButton value="NIFTY500" aria-label="Nifty 500">
+                                    NIFTY 500
+                                </ToggleButton>
+                                <ToggleButton value="ALL" aria-label="All">
+                                    ALL
+                                </ToggleButton>
+                            </ToggleButtonGroup>
+                            <Button 
+                                variant="contained" 
+                                startIcon={<AddIcon />}
+                                onClick={() => setHotStocksOpen(true)}
+                                sx={{ bgcolor: '#26a69a', '&:hover': { bgcolor: '#229a8a' } }}
+                            >
+                                Hot Stocks ({hotStocks.length})
+                            </Button>
+                        </Box>
 
                         <TextField
                             fullWidth
@@ -160,6 +185,21 @@ const WatchlistPage = () => {
                                     <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'center' }}>
                                         <Box sx={{ flex: { xs: '1 1 100%', sm: '1 1 33%', md: '1 1 25%' } }}>
                                             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                                <IconButton 
+                                                    size="small" 
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        addToHotStocks(stock);
+                                                    }}
+                                                    sx={{ 
+                                                        bgcolor: 'rgba(38,166,154,0.1)',
+                                                        color: '#26a69a',
+                                                        '&:hover': { bgcolor: 'rgba(38,166,154,0.2)' },
+                                                        p: 0.5,
+                                                    }}
+                                                >
+                                                    <AddIcon fontSize="small" />
+                                                </IconButton>
                                                 {stock.bullish && (
                                                     <FlagIcon sx={{ fontSize: 16, color: '#26a69a' }} />
                                                 )}
@@ -210,14 +250,26 @@ const WatchlistPage = () => {
                                         </Box>
 
                                         <Box sx={{ flex: { xs: '1 1 50%', sm: '1 1 17%', md: '1 1 24%' } }}>
-                                            <Chip 
-                                                label={stock.index} 
-                                                size="small"
-                                                sx={{ 
-                                                    bgcolor: 'rgba(255,255,255,0.08)',
-                                                    color: 'text.secondary',
-                                                }}
-                                            />
+                                            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                                                <Chip 
+                                                    label={stock.index} 
+                                                    size="small"
+                                                    sx={{ 
+                                                        bgcolor: 'rgba(255,255,255,0.08)',
+                                                        color: 'text.secondary',
+                                                    }}
+                                                />
+                                                <Chip 
+                                                    label={stock.exchange}
+                                                    size="small"
+                                                    sx={{ 
+                                                        bgcolor: stock.exchange === 'NSE' ? 'rgba(38,166,154,0.15)' : 'rgba(255,152,0,0.15)',
+                                                        color: stock.exchange === 'NSE' ? '#26a69a' : '#ff9800',
+                                                        fontSize: '0.7rem',
+                                                        height: 20,
+                                                    }}
+                                                />
+                                            </Box>
                                         </Box>
                                     </Box>
                                 </Paper>
@@ -273,6 +325,11 @@ const WatchlistPage = () => {
                                         }}
                                         onClick={() => navigate(`/stock/${stock.symbol}`)}
                                     >
+                                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+                                            <Typography variant="h4" fontWeight={700}>
+                                                Watchlist
+                                            </Typography>
+                                        </Box>
                                         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
                                             <Typography variant="body1" fontWeight={600}>
                                                 {stock.symbol}
@@ -535,6 +592,73 @@ const WatchlistPage = () => {
                     </Paper>
                 </Box>
             </Box>
+
+            {/* Hot Stocks Modal */}
+            <Dialog open={hotStocksOpen} onClose={() => setHotStocksOpen(false)} maxWidth="md" fullWidth>
+                <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Typography variant="h6" fontWeight={600}>
+                        Hot Stocks
+                    </Typography>
+                    <IconButton onClick={() => setHotStocksOpen(false)}>
+                        <CloseIcon />
+                    </IconButton>
+                </DialogTitle>
+                <DialogContent>
+                    {hotStocks.length === 0 ? (
+                        <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 4 }}>
+                            No hot stocks added yet. Click the + button on any stock to add it here.
+                        </Typography>
+                    ) : (
+                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            {hotStocks.map((stock) => (
+                                <Paper 
+                                    key={stock.symbol}
+                                    sx={{ 
+                                        p: 2, 
+                                        bgcolor: '#141414',
+                                        border: '1px solid rgba(255,255,255,0.08)',
+                                    }}
+                                >
+                                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                                            <Box>
+                                                <Typography variant="h6" fontWeight={600}>
+                                                    {stock.symbol}
+                                                </Typography>
+                                                <Typography variant="caption" color="text.secondary">
+                                                    {stock.name}
+                                                </Typography>
+                                            </Box>
+                                            <Chip 
+                                                label={stock.exchange}
+                                                size="small"
+                                                sx={{ 
+                                                    bgcolor: stock.exchange === 'NSE' ? 'rgba(38,166,154,0.15)' : 'rgba(255,152,0,0.15)',
+                                                    color: stock.exchange === 'NSE' ? '#26a69a' : '#ff9800',
+                                                    fontSize: '0.7rem',
+                                                    height: 20,
+                                                }}
+                                            />
+                                        </Box>
+                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                                            <Typography variant="h6" fontWeight={600} color={stock.change >= 0 ? '#26a69a' : '#ef5350'}>
+                                                ₹{stock.price.toFixed(2)}
+                                            </Typography>
+                                            <IconButton 
+                                                size="small"
+                                                onClick={() => removeFromHotStocks(stock.symbol)}
+                                                sx={{ color: '#ef5350' }}
+                                            >
+                                                <DeleteIcon />
+                                            </IconButton>
+                                        </Box>
+                                    </Box>
+                                </Paper>
+                            ))}
+                        </Box>
+                    )}
+                </DialogContent>
+            </Dialog>
         </Box>
     );
 };

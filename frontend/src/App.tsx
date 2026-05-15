@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { CssBaseline, ThemeProvider, createTheme } from '@mui/material';
 import LoginPage from './pages/LoginPage';
@@ -11,69 +11,87 @@ import BigMoneyPage from './pages/BigMoneyPage';
 import PortfolioPage from './pages/PortfolioPage';
 import AllStocksPage from './pages/AllStocksPage';
 import HotStocksPage from './pages/HotStocksPage';
+import GlobalPulsePage from './pages/GlobalPulsePage';
+import RecommendationsPage from './pages/RecommendationsPage';
+import NewsDeskPage from './pages/NewsDeskPage';
+import MarketScoutPage from './pages/MarketScoutPage';
 import ProtectedRoute from './components/auth/ProtectedRoute';
 import { AuthProvider } from './auth/AuthProvider';
 
 const App = () => {
   const [mode] = useState<'dark' | 'light'>('dark');
 
-  const theme = useMemo(() => createTheme({
-    palette: {
-      mode,
-      background: {
-        default: '#0a0a0a',
-        paper: '#141414',
-      },
-      primary: {
-        main: '#c0c0c0', // Silver
-        light: '#e8e8e8',
-        dark: '#808080',
-      },
-      secondary: {
-        main: '#b87333', // Bronze
-      },
-      text: {
-        primary: '#e0e0e0',
-        secondary: '#a0a0a0',
-      },
-    },
-    typography: {
-      fontFamily: '"Roboto", "Helvetica", "Arial", sans-serif',
-    },
-    components: {
-      MuiPaper: {
-        styleOverrides: {
-          root: {
-            backgroundImage: 'linear-gradient(145deg, #141414 0%, #1a1a1a 100%)',
-            boxShadow: '0 4px 6px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.05)',
-            border: '1px solid rgba(192, 192, 192, 0.1)',
+  const theme = useMemo(
+    () =>
+      createTheme({
+        palette: {
+          mode,
+          background: {
+            default: '#07111b',
+            paper: '#0f172a',
+          },
+          primary: {
+            main: '#2dd4bf',
+            light: '#99f6e4',
+            dark: '#0f766e',
+          },
+          secondary: {
+            main: '#f59e0b',
+          },
+          text: {
+            primary: '#e2e8f0',
+            secondary: '#94a3b8',
+          },
+          error: {
+            main: '#f87171',
+          },
+          warning: {
+            main: '#fbbf24',
+          },
+          success: {
+            main: '#34d399',
           },
         },
-      },
-      MuiButton: {
-        styleOverrides: {
-          root: {
-            backgroundImage: 'linear-gradient(145deg, #1a1a1a 0%, #222222 100%)',
-            boxShadow: '0 2px 4px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
-            border: '1px solid rgba(192, 192, 192, 0.2)',
+        typography: {
+          fontFamily: '"IBM Plex Sans", "Segoe UI", sans-serif',
+          h1: { fontFamily: '"Space Grotesk", "IBM Plex Sans", sans-serif' },
+          h2: { fontFamily: '"Space Grotesk", "IBM Plex Sans", sans-serif' },
+          h3: { fontFamily: '"Space Grotesk", "IBM Plex Sans", sans-serif' },
+          h4: { fontFamily: '"Space Grotesk", "IBM Plex Sans", sans-serif' },
+        },
+        shape: {
+          borderRadius: 18,
+        },
+        components: {
+          MuiPaper: {
+            styleOverrides: {
+              root: {
+                backgroundImage: 'none',
+                boxShadow: '0 24px 60px rgba(2, 6, 23, 0.28)',
+              },
+            },
           },
-          contained: {
-            backgroundImage: 'linear-gradient(145deg, #26a69a 0%, #1e8e8e 100%)',
-            boxShadow: '0 2px 4px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.2)',
+          MuiCard: {
+            styleOverrides: {
+              root: {
+                backgroundImage: 'none',
+                boxShadow: '0 18px 36px rgba(2, 6, 23, 0.2)',
+              },
+            },
+          },
+          MuiButton: {
+            styleOverrides: {
+              root: {
+                textTransform: 'none',
+                borderRadius: 14,
+                fontWeight: 700,
+              },
+            },
           },
         },
-      },
-      MuiCard: {
-        styleOverrides: {
-          root: {
-            backgroundImage: 'linear-gradient(145deg, #141414 0%, #1a1a1a 100%)',
-            boxShadow: '0 4px 6px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.05)',
-            border: '1px solid rgba(192, 192, 192, 0.1)',
-          },
-        },
-      },
-    },
-  }), [mode]);
+      }),
+    [mode]
+  );
 
   return (
     <ThemeProvider theme={theme}>
@@ -92,6 +110,10 @@ const App = () => {
             <Route path="/allstocks" element={<AllStocksPage />} />
             <Route path="/hotstocks" element={<HotStocksPage />} />
             <Route path="/bigmoney" element={<BigMoneyPage />} />
+            <Route path="/global-pulse" element={<GlobalPulsePage />} />
+            <Route path="/recommendations" element={<RecommendationsPage />} />
+            <Route path="/news-desk" element={<NewsDeskPage />} />
+            <Route path="/market-scout" element={<MarketScoutPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>

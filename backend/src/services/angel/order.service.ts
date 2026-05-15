@@ -3,10 +3,11 @@ dotenv.config();
 import axios from 'axios';
 import angelService from './angel.service.js';
 import publicIp from 'public-ip';
+import instrumentService from './instrument.service.js';
 
 const BASE_URL = 'https://apiconnect.angelbroking.com';
 
-const getHeaders = (token?: string, ip: string = '127.0.0.1') => ({
+const getHeaders = (token?: string, ip: string = '127.0.0.1', apiKey?: string) => ({
     'Content-Type': 'application/json',
     'Accept': 'application/json',
     'X-UserType': 'USER',
@@ -14,7 +15,7 @@ const getHeaders = (token?: string, ip: string = '127.0.0.1') => ({
     'X-ClientLocalIP': '127.0.0.1',
     'X-ClientPublicIP': ip,
     'X-MACAddress': '00:00:00:00:00:00',
-    'X-PrivateKey': process.env.ANGEL_API_KEY!,
+    'X-PrivateKey': apiKey || process.env.ANGEL_API_KEY!,
     ...(token && { 'Authorization': `Bearer ${token}` })
 });
 
@@ -25,6 +26,9 @@ export interface OrderParams {
     orderType: 'BUY' | 'SELL';
     orderMode?: 'MARKET' | 'LIMIT';
     limitPrice?: number;
+    exchange?: string;
+    productType?: string;
+    apiKey?: string;
 }
 
 export interface PlacedOrder {
@@ -35,23 +39,8 @@ export interface PlacedOrder {
 }
 
 class OrderService {
-    private scripMasterCache: any[] | null = null;
-    private lastCacheFetch: number = 0;
-    private readonly CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
-
     async getScripMaster() {
-        let scrips = this.scripMasterCache;
-        const now = Date.now();
-
-        if (!scrips || (now - this.lastCacheFetch) > this.CACHE_TTL) {
-            console.log('fetching fresh scrip master...');
-            const response = await axios.get(
-                'https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json'
-            );
-            this.scripMasterCache = response.data;
-            this.lastCacheFetch = now;
-            scrips = response.data;
-        }
+        const scrips = await instrumentService.getScripMaster();
 
         if (!scrips || scrips.length === 0) {
             throw new Error('No scrip data available');
@@ -70,18 +59,7 @@ class OrderService {
                 throw new Error('Invalid current price');
             }
 
-            let scrips = this.scripMasterCache;
-            const now = Date.now();
-
-            if (!scrips || (now - this.lastCacheFetch) > this.CACHE_TTL) {
-                console.log('fetching fresh scrip master...');
-                const response = await axios.get(
-                    'https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json'
-                );
-                this.scripMasterCache = response.data;
-                this.lastCacheFetch = now;
-                scrips = response.data;
-            }
+            const scrips = await instrumentService.getScripMaster();
 
             if (!scrips || scrips.length === 0) {
                 throw new Error('No scrip data available');
@@ -161,9 +139,9 @@ class OrderService {
     //   duration: 'DAY',
     //   quantity: params.quantity.toString(),
     // }
-    async placeOrder(params: OrderParams): Promise<PlacedOrder> {
+    async placeOrder(userId: string, params: OrderParams): Promise<PlacedOrder> {
         try {
-            if (!angelService.getJwtToken()) {
+            if (!angelService.getJwtToken(userId)) {
                 throw new Error('JWT token not available. Please login first.');
             }
 
@@ -188,15 +166,21 @@ class OrderService {
                     tradingsymbol: params.symbol,
                     symboltoken: params.token,
                     transactiontype: params.orderType,
-                    exchange: 'NFO',
+                    exchange: params.exchange ?? 'NFO',
                     ordertype: params.orderMode ?? 'MARKET',
-                    producttype: 'CARRYFORWARD',
+                    producttype: params.productType ?? 'CARRYFORWARD',
                     duration: 'DAY',
                     quantity: params.quantity.toString(),
                     price: params.orderMode === 'LIMIT' ? params.limitPrice!.toFixed(2) : '0',
                     triggerprice: '0',
                 },
-                { headers: getHeaders(angelService.getJwtToken() ?? undefined, currentIp) }
+                {
+                  headers: getHeaders(
+                    angelService.getJwtToken(userId) ?? undefined,
+                    currentIp,
+                    params.apiKey
+                  )
+                }
             );
             
             console.log('Order response:', JSON.stringify(response.data, null, 2));

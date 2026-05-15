@@ -13,7 +13,7 @@ import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
 import { useAuth } from '../auth/AuthProvider';
 import { api, buyStock, sellStock } from '../services/gateApi';
 import { createChart, CandlestickSeries } from 'lightweight-charts';
-import type { IChartApi, ISeriesApi, CandlestickData } from 'lightweight-charts';
+import type { IChartApi, ISeriesApi } from 'lightweight-charts';
 
 interface TabPanelProps {
     children?: React.ReactNode;
@@ -133,7 +133,7 @@ const StockDetailPage = () => {
         });
 
         // Convert data to the format expected by lightweight-charts
-        const formattedData = chartData.map(item => ({
+        const formattedData = chartData.map((item: any) => ({
             time: item.timestamp,
             open: item.open,
             high: item.high,

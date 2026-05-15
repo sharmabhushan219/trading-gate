@@ -276,3 +276,227 @@ export const fetchWatchlist = async (index?: string, page: number = 1, limit: nu
   const response = await api.get('/api/watchlist', { params })
   return response.data
 }
+
+export interface PortfolioAnalyticsSummary {
+  realisedPnL: number
+  tradeCount: number
+  winRate: number
+  averageWin: number
+  averageLoss: number
+  expectancy: number
+  autoSellRate: number
+  currentUnrealisedPnL: number
+  currentNetPnL: number
+}
+
+export interface PerformancePoint {
+  date: string
+  value: number
+}
+
+export interface PortfolioAnalyticsResponse {
+  success: boolean
+  summary: PortfolioAnalyticsSummary
+  realisedCurve: PerformancePoint[]
+  unrealisedCurve: PerformancePoint[]
+  metrics: {
+    totalInvestment: number
+    currentValue: number
+    totalPnL: number
+    totalPnLPercent: number
+    holdingsCount: number
+    realisedPnL: number
+    netPnL: number
+    standing: 'PROFIT' | 'LOSS' | 'BREAKEVEN'
+  }
+}
+
+export interface JournalEntry {
+  id: string
+  symbol: string
+  name: string
+  quantity: number
+  averagePrice: number
+  exitPrice: number
+  realisedPnL: number
+  realisedPnLPercent: number
+  reason: string
+  source: 'AUTO' | 'MANUAL'
+  soldAt: string
+  exchange: string
+  productType: string
+}
+
+export interface JournalAnalyticsResponse {
+  success: boolean
+  summary: PortfolioAnalyticsSummary
+  reasons: Array<{ reason: string; count: number; pnl: number }>
+  byDay: Array<{ day: string; count: number; pnl: number }>
+  realisedCurve: PerformancePoint[]
+  unrealisedCurve: PerformancePoint[]
+  entries: JournalEntry[]
+}
+
+export interface AthAlert {
+  symbol: string
+  name: string
+  price: number
+  high52Week: number
+  distancePercent: number
+  exchange: string
+  bullish: boolean
+  index: string
+}
+
+export interface MarketNewsItem {
+  id: string
+  headline: string
+  summary: string
+  link: string
+  source: string
+  category: string
+  impact: 'HIGH' | 'MEDIUM' | 'LOW'
+  publishedAt: string
+}
+
+export interface AutomationRun {
+  id: string
+  symbol: string
+  tradeDate: string
+  stage: 'PRE_CLOSE_SCAN' | 'CLOSE_CONFIRMATION'
+  status: 'ARMED' | 'SKIPPED' | 'EXECUTED' | 'FAILED' | 'ALREADY_EXITED'
+  triggerPrice: number | null
+  yesterdayLow: number | null
+  closePrice: number | null
+  quantity: number
+  orderId: string | null
+  message: string | null
+  executedAt: string
+}
+
+export const fetchPortfolioAnalytics = async (): Promise<PortfolioAnalyticsResponse> => {
+  const response = await api.get('/api/portfolio/analytics')
+  return response.data
+}
+
+export const fetchJournalAnalytics = async (): Promise<JournalAnalyticsResponse> => {
+  const response = await api.get('/api/journal')
+  return response.data
+}
+
+export const downloadJournalExport = async (): Promise<Blob> => {
+  const response = await api.get('/api/journal/export', {
+    responseType: 'blob',
+  })
+  return response.data
+}
+
+export const fetchAthAlerts = async (): Promise<{ success: boolean; alerts: AthAlert[] }> => {
+  const response = await api.get('/api/alerts/ath')
+  return response.data
+}
+
+export const fetchMarketNews = async (): Promise<{ success: boolean; items: MarketNewsItem[]; market: string; lastUpdatedAt: string }> => {
+  const response = await api.get('/api/market-news')
+  return response.data
+}
+
+export const fetchAutomationRuns = async (): Promise<{ success: boolean; runs: AutomationRun[] }> => {
+  const response = await api.get('/api/automation/runs')
+  return response.data
+}
+
+export interface GlobalMacroSignal {
+  id: string
+  label: string
+  category: 'equity' | 'volatility' | 'rates' | 'fx' | 'commodity'
+  indiaImpact: string
+  value: number
+  previousValue: number
+  change: number
+  changePercent: number
+  asOf: string
+  tone: string
+}
+
+export interface GlobalMacroResponse {
+  success: boolean
+  regime: 'DEFENSIVE' | 'BALANCED' | 'RISK_ON'
+  lastUpdatedAt: string
+  signals: GlobalMacroSignal[]
+  implications: string[]
+}
+
+export interface RecommendationsResponse {
+  success: boolean
+  snapshot: {
+    portfolio: PortfolioAnalyticsResponse['metrics']
+    journal: PortfolioAnalyticsSummary
+    macroRegime: 'DEFENSIVE' | 'BALANCED' | 'RISK_ON'
+  }
+  investorPlaybooks: Array<{
+    title: string
+    focus: string
+    action: string
+  }>
+  buildSuggestions: Array<{
+    title: string
+    reason: string
+    impact: string
+  }>
+  macroImplications: string[]
+}
+
+export const fetchGlobalMacro = async (): Promise<GlobalMacroResponse> => {
+  const response = await api.get('/api/global-macro')
+  return response.data
+}
+
+export const fetchRecommendations = async (): Promise<RecommendationsResponse> => {
+  const response = await api.get('/api/recommendations')
+  return response.data
+}
+
+export interface ScoutStock {
+  symbol: string
+  name: string
+  exchange: 'NSE'
+  index: 'NIFTY50' | 'NIFTY100' | 'NIFTY500'
+  sector: string
+  price: number
+  changePercent: number
+  high52Week: number
+  marketCapBn: number
+  pe: number
+  roe: number
+  debtToEquity: number
+  salesGrowth: number
+  profitGrowth: number
+  dividendYield: number
+  momentumScore: number
+  fundamentalScore: number
+  valuationScore: number
+}
+
+export interface MarketScoutResponse {
+  success: boolean
+  generatedAt: string
+  notes: string[]
+  categories: {
+    bestFundamentals: ScoutStock[]
+    bestMomentum: ScoutStock[]
+    bestPeOver500Bn: ScoutStock[]
+  }
+}
+
+export const fetchMarketScout = async (): Promise<MarketScoutResponse> => {
+  const response = await api.get('/api/market-scout')
+  return response.data
+}
+
+export const downloadProjectReportPdf = async (): Promise<Blob> => {
+  const response = await api.get('/api/project-report/pdf', {
+    responseType: 'blob',
+  })
+  return response.data
+}

@@ -1,9 +1,15 @@
 import angelService from '../angel/angel.service.js';
 import { evaluateGate } from './rules.engine.js';
 
-await angelService.login();
+const userId = 'test-user';
+const clientId = process.env.ANGEL_CLIENT_ID || '';
+const pin = process.env.ANGEL_PIN || '';
+
+await angelService.login(userId, clientId, pin);
 
 const candles = await angelService.getCandles(
+  userId,
+  'SBIN',
   '2026-03-17 09:15',
   '2026-03-21 15:30'
 );

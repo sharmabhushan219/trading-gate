@@ -3,6 +3,7 @@ dotenv.config();
 import axios from 'axios';
 import speakeasy from 'speakeasy';
 import publicIp from 'public-ip';
+import instrumentService from './instrument.service.js';
 
 // Candle tuple from AngelOne API
 type RawCandle = [string, number, number, number, number, number];
@@ -103,22 +104,23 @@ class AngelService {
     fromdate: string,
     todate: string,
     interval: string = 'FIFTEEN_MINUTE',
-    apiKey?: string
+    apiKey?: string,
+    exchange = 'NSE'
   ): Promise<Candle[]> {
     await this.waitForRateLimit();
-    
-    // Get the exchange and token for the symbol
-    // For now, we'll assume NSE and use a mock token mapping
-    // In production, you'd need to maintain a symbol-to-token mapping
-    const exchange = 'NSE';
-    const symbolToken = this.getSymbolToken(symbol);
-    
+
+    const resolvedInstrument = await instrumentService.resolveInstrument(symbol, exchange);
+    if (!resolvedInstrument) {
+      console.warn(`Unable to resolve instrument for candle request: ${symbol} (${exchange})`);
+      return [];
+    }
+
     try {
       const response = await axios.post(
         'https://apiconnect.angelbroking.com/rest/secure/angelbroking/historical/v1/getCandleData',
         {
-          exchange: exchange,
-          symboltoken: symbolToken,
+          exchange: resolvedInstrument.exchange,
+          symboltoken: resolvedInstrument.token,
           interval: interval,
           fromdate: fromdate,
           todate: todate
@@ -147,27 +149,6 @@ class AngelService {
       // If API fails, return empty array to trigger fallback
       return [];
     }
-  }
-  
-  // Helper method to get symbol token - this would need a proper symbol-to-token mapping
-  private getSymbolToken(symbol: string): string {
-    // This is a simplified mapping - in production, you'd need a comprehensive mapping
-    const tokenMap: { [key: string]: string } = {
-      'RELIANCE': '2885',
-      'TCS': '11532',
-      'HDFCBANK': '1330',
-      'INFY': '1594',
-      'HINDUNILVR': '17963',
-      'ICICIBANK': '8086',
-      'KOTAKBANK': '1922',
-      'SBIN': '3045',
-      'BAJFINANCE': '317',
-      'BHARTIARTL': '10938',
-      'NIFTY': '99926000',
-      'BANKNIFTY': '99926009'
-    };
-    
-    return tokenMap[symbol] || '99926000'; // Default to NIFTY if not found
   }
   async getQuote(userId: string, apiKey?: string): Promise<number> {
   const response = await axios.post(
@@ -201,9 +182,8 @@ async getQuoteForSymbol(userId: string, token: string, exchange: string = 'NFO',
 
   async getPortfolioHoldings(userId: string, apiKey?: string): Promise<any[]> {
     await this.waitForRateLimit();
-    const response = await axios.post(
-      `${BASE_URL}/rest/secure/angelbroking/portfolio/v1/getHoldings`,
-      {},
+    const response = await axios.get(
+      `${BASE_URL}/rest/secure/angelbroking/portfolio/v1/getHolding`,
       { headers: getHeaders(this.getJwtToken(userId)!, this.publicIp, apiKey) }
     );
     

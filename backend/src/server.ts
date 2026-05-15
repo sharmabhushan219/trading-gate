@@ -27,6 +27,23 @@ import { calculateRSI } from './services/indicators/rsi.service.js';
 import { connectDatabase } from './lib/database.js';
 import TradeModel from './models/trade.model.js';
 import TradeLearningModel from './models/trade-learning.model.js';
+import instrumentService from './services/angel/instrument.service.js';
+import newsService from './services/market/news.service.js';
+import globalMacroService from './services/market/global-macro.service.js';
+import marketScoutService from './services/market/market-scout.service.js';
+import autoSellService from './services/portfolio/auto-sell.service.js';
+import projectReportService from './services/report/project-report.service.js';
+import AutoSellRunModel from './models/auto-sell-run.model.js';
+import {
+  buildHoldingView,
+  buildJournalCsv,
+  buildPortfolioAnalytics,
+  buildPortfolioMetrics,
+  getIstDateKey,
+  recordJournalEntry,
+  savePortfolioSnapshot,
+  type HoldingView,
+} from './services/portfolio/portfolio-intelligence.service.js';
 
 interface Trade {
   id: string;
@@ -189,6 +206,7 @@ const getCandlesForAnalysis = async (userId: string, apiKey?: string) => {
   console.log('Fetching from:', formatDate(from), 'to:', formatDate(now))
   const candles = await angelService.getCandles(
     userId,
+    'NIFTY',
     formatDate(from),
     formatDate(now),
     'FIFTEEN_MINUTE',
@@ -209,6 +227,90 @@ const parseSelectedRules = (input: unknown): RuleName[] | undefined => {
     .filter((rule): rule is RuleName => VALID_RULES.includes(rule as RuleName));
 
   return parsed.length > 0 ? parsed : undefined;
+};
+
+const ensureAngelSession = async (user: User) => {
+  if (!angelService.getJwtToken(user.username)) {
+    await angelService.login(
+      user.username,
+      user.angelClientId,
+      user.angelPin,
+      user.angelTotpSecret || undefined,
+      user.angelApiKey || undefined
+    );
+  }
+};
+
+const buildPortfolioFromDb = async (userId: string) => {
+  const dbPortfolio = await Portfolio.findAll({
+    where: { userId },
+    order: [['createdAt', 'DESC']],
+  });
+
+  const holdings = dbPortfolio.map((holding) =>
+    buildHoldingView({
+      symbol: holding.symbol,
+      name: holding.name,
+      quantity: holding.quantity,
+      averagePrice: Number(holding.averagePrice),
+      currentPrice: Number(holding.currentPrice),
+      exchange: holding.exchange,
+      productType: holding.productType,
+    })
+  );
+
+  const metrics = await buildPortfolioMetrics(userId, holdings);
+  return { holdings, metrics, rows: dbPortfolio };
+};
+
+const syncPortfolioFromBroker = async (user: User) => {
+  await ensureAngelSession(user);
+
+  const holdings = await angelService.getPortfolioHoldings(
+    user.username,
+    user.angelApiKey || undefined
+  );
+
+  await Portfolio.destroy({ where: { userId: user.id } });
+
+  for (const holding of holdings) {
+    const symbol = holding.tradingsymbol || holding.tradingSymbol || holding.symbol || '';
+    const quantity = Number(holding.quantity || 0);
+    const averagePrice = Number(holding.averageprice || holding.avgPrice || holding.averagePrice || 0);
+    const currentPrice = Number(holding.ltp || holding.lastPrice || 0);
+
+    await Portfolio.create({
+      userId: user.id,
+      symbol,
+      name: holding.companyname || holding.companyName || symbol,
+      quantity,
+      averagePrice,
+      currentPrice,
+      totalValue: quantity * currentPrice,
+      profitLoss: quantity * (currentPrice - averagePrice),
+      profitLossPercentage: averagePrice > 0 ? ((currentPrice - averagePrice) / averagePrice) * 100 : 0,
+      exchange: holding.exchange || 'NSE',
+      productType: holding.product || 'DELIVERY',
+    });
+  }
+
+  const holdingViews = holdings
+    .filter((holding) => Number(holding.quantity || 0) > 0)
+    .map((holding) =>
+      buildHoldingView({
+        symbol: holding.tradingsymbol || holding.tradingSymbol || holding.symbol || '',
+        name: holding.companyname || holding.companyName || holding.tradingsymbol || holding.symbol || '',
+        quantity: Number(holding.quantity || 0),
+        averagePrice: Number(holding.averageprice || holding.avgPrice || holding.averagePrice || 0),
+        currentPrice: Number(holding.ltp || holding.lastPrice || 0),
+        exchange: holding.exchange || 'NSE',
+        productType: holding.product || 'DELIVERY',
+      })
+    );
+
+  const metrics = await buildPortfolioMetrics(user.id, holdingViews);
+  await savePortfolioSnapshot(user.id, metrics, 'INTRADAY');
+  return { holdings: holdingViews, metrics };
 };
 
 const loadLearningSnapshots = async () => {
@@ -555,7 +657,7 @@ hapiServer.route({
 hapiServer.route({
   method: 'GET',
   path: '/api/price',
-  handler: async (request) => {
+  handler: async (request, h) => {
     const token = extractBearerToken(request.headers.authorization);
     const user = verifyDashboardToken(token!);
     
@@ -666,7 +768,7 @@ hapiServer.route({
 hapiServer.route({
   method: 'GET',
   path: '/api/hotstocks',
-  handler: async (request) => {
+  handler: async (request, h) => {
     try {
       const token = extractBearerToken(request.headers.authorization);
       const user = verifyDashboardToken(token!);
@@ -783,7 +885,7 @@ hapiServer.route({
 hapiServer.route({
   method: 'DELETE',
   path: '/api/hotstocks/{symbol}',
-  handler: async (request) => {
+  handler: async (request, h) => {
     try {
       const token = extractBearerToken(request.headers.authorization);
       const user = verifyDashboardToken(token!);
@@ -815,7 +917,7 @@ hapiServer.route({
 hapiServer.route({
   method: 'DELETE',
   path: '/api/hotstocks',
-  handler: async (request) => {
+  handler: async (request, h) => {
     try {
       const token = extractBearerToken(request.headers.authorization);
       const user = verifyDashboardToken(token!);
@@ -842,7 +944,7 @@ hapiServer.route({
 hapiServer.route({
   method: 'POST',
   path: '/api/trade/buy',
-  handler: async (request) => {
+  handler: async (request, h) => {
     try {
       const { symbol, quantity, price } = request.payload as {
         symbol: string
@@ -880,29 +982,76 @@ hapiServer.route({
 hapiServer.route({
   method: 'POST',
   path: '/api/trade/sell',
-  handler: async (request) => {
+  handler: async (request, h) => {
     try {
+      const token = extractBearerToken(request.headers.authorization);
+      const user = verifyDashboardToken(token!);
       const { symbol, quantity, price } = request.payload as {
         symbol: string
         quantity: number
         price: number
       }
 
-      console.log(`📉 Sell order request: ${symbol} x${quantity} @ ₹${price}`)
+      const dbUser = await User.findOne({ where: { username: user.username } });
+      if (!dbUser) {
+        return h.response({ success: false, message: 'User not found' }).code(404);
+      }
 
-      // In production, this would place an actual order with Angel One
-      // For now, we'll return a success response
+      await ensureAngelSession(dbUser);
+
+      const portfolioRow = await Portfolio.findOne({
+        where: { userId: dbUser.id, symbol },
+        order: [['updatedAt', 'DESC']],
+      });
+
+      if (!portfolioRow) {
+        return h.response({ success: false, message: 'Holding not found in portfolio cache' }).code(404);
+      }
+
+      const instrument = await instrumentService.resolveInstrument(symbol, portfolioRow.exchange);
+      if (!instrument) {
+        return h.response({ success: false, message: `Instrument token not found for ${symbol}` }).code(400);
+      }
+
+      const exitPrice = Number(price || portfolioRow.currentPrice);
+      const order = await orderService.placeOrder(dbUser.username, {
+        token: instrument.token,
+        symbol: instrument.symbol,
+        quantity,
+        orderType: 'SELL',
+        exchange: instrument.exchange,
+        productType: portfolioRow.productType,
+        apiKey: dbUser.angelApiKey || undefined,
+      });
+
+      const journalEntry = await recordJournalEntry({
+        userId: dbUser.id,
+        symbol: portfolioRow.symbol,
+        name: portfolioRow.name,
+        exchange: portfolioRow.exchange,
+        productType: portfolioRow.productType,
+        quantity,
+        averagePrice: Number(portfolioRow.averagePrice),
+        exitPrice,
+        reason: 'MANUAL_SELL',
+        source: 'MANUAL',
+        soldAt: new Date(),
+        orderId: order.orderId,
+      });
+
       return {
         success: true,
-        message: `Sell order placed for ${quantity} shares of ${symbol} at ₹${price}`,
+        message: `Sell order placed for ${quantity} shares of ${symbol} at ₹${exitPrice}`,
         order: {
-          symbol,
+          symbol: portfolioRow.symbol,
           quantity,
-          price,
+          price: exitPrice,
           type: 'SELL',
-          status: 'PLACED',
+          status: order.status,
+          orderId: order.orderId,
           timestamp: new Date().toISOString()
-        }
+        },
+        journalEntryId: journalEntry.id,
       }
     } catch (error) {
       console.error('❌ Error in sell order:', error)
@@ -917,7 +1066,7 @@ hapiServer.route({
 hapiServer.route({
   method: 'GET',
   path: '/api/chart',
-  handler: async (request) => {
+  handler: async (request, h) => {
     try {
       const token = extractBearerToken(request.headers.authorization);
       const user = verifyDashboardToken(token!);
@@ -984,10 +1133,13 @@ hapiServer.route({
   }
 });
 
+let cachedStocks: any[] | null = null;
+let stocksCacheTime = 0;
+
 hapiServer.route({
   method: 'GET',
   path: '/api/watchlist',
-  handler: async (request) => {
+  handler: async (request, h) => {
     try {
       const index = request.query.index as string | undefined;
       const page = parseInt((request.query.page as string) || '1', 10);
@@ -1674,7 +1826,12 @@ hapiServer.route({
         return stocks;
       };
 
-      const allStocks = generateStocks();
+      if (!cachedStocks || Date.now() - stocksCacheTime > 5 * 60 * 1000) {
+        cachedStocks = generateStocks();
+        stocksCacheTime = Date.now();
+      }
+
+      const allStocks = cachedStocks;
 
       // Filter by index
       let filteredStocks = index && index !== 'ALL' 
@@ -2059,203 +2216,44 @@ hapiServer.route({
     try {
       const token = extractBearerToken(request.headers.authorization);
       const user = verifyDashboardToken(token!);
-      
-      // Fetch user from database to get Angel One credentials
       const dbUser = await User.findOne({ where: { username: user.username } });
       if (!dbUser) {
         return h.response({ success: false, message: 'User not found' }).code(404);
       }
 
-      // First, try to get portfolio from database
-      const dbPortfolio = await Portfolio.findAll({ 
-        where: { userId: dbUser.id },
-        order: [['createdAt', 'DESC']]
-      });
+      const cachedPortfolio = await buildPortfolioFromDb(dbUser.id);
+      const latestUpdate = cachedPortfolio.rows[0]?.updatedAt;
+      const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
 
-      // If we have recent portfolio data (less than 5 minutes old), return it
-      if (dbPortfolio.length > 0) {
-        const latestUpdate = dbPortfolio[0].updatedAt;
-        const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
-        
-        if (latestUpdate > fiveMinutesAgo) {
-          console.log('📊 Returning cached portfolio data from database');
-          
-          // Calculate portfolio metrics
-          let totalInvestment = 0;
-          let currentValue = 0;
-          let totalPnL = 0;
-          
-          const processedHoldings = dbPortfolio.map(holding => {
-            const investment = holding.quantity * holding.averagePrice;
-            const current = holding.quantity * holding.currentPrice;
-            const pnl = current - investment;
-            const pnlPercent = investment > 0 ? ((current - investment) / investment) * 100 : 0;
-            
-            totalInvestment += investment;
-            currentValue += current;
-            totalPnL += pnl;
-            
-            return {
-              symbol: holding.symbol,
-              name: holding.name,
-              quantity: holding.quantity,
-              avgPrice: holding.averagePrice,
-              ltp: holding.currentPrice,
-              pnl,
-              pnlPercent,
-              exchange: holding.exchange,
-              productType: holding.productType,
-            };
-          });
-
-          return {
-            success: true,
-            holdings: processedHoldings,
-            metrics: {
-              totalInvestment,
-              currentValue,
-              totalPnL,
-              totalPnLPercent: totalInvestment > 0 ? (totalPnL / totalInvestment) * 100 : 0,
-            },
-          };
-        }
-      }
-
-      // Login to Angel One if not already logged in
-      if (!angelService.getJwtToken(user.username)) {
-        await angelService.login(
-          user.username,
-          dbUser.angelClientId,
-          dbUser.angelPin,
-          dbUser.angelTotpSecret || undefined,
-          dbUser.angelApiKey || undefined
-        );
-      }
-
-      console.log('📊 Fetching portfolio holdings from Angel One...');
-      
-      // Fetch portfolio holdings from Angel One
-      const holdings = await angelService.getPortfolioHoldings(user.username, dbUser.angelApiKey || undefined);
-      
-      // Clear old portfolio data for this user
-      await Portfolio.destroy({ where: { userId: dbUser.id } });
-      
-      // Save new portfolio data to database
-      const portfolioPromises = holdings.map(async (holding: any) => {
-        const investment = holding.quantity * holding.avgPrice;
-        const current = holding.quantity * holding.ltp;
-        const pnl = current - investment;
-        const pnlPercent = investment > 0 ? ((current - investment) / investment) * 100 : 0;
-        
-        return await Portfolio.create({
-          userId: dbUser.id,
-          symbol: holding.tradingSymbol,
-          name: holding.tradingSymbol,
-          quantity: holding.quantity,
-          averagePrice: holding.avgPrice,
-          currentPrice: holding.ltp,
-          totalValue: current,
-          profitLoss: pnl,
-          profitLossPercentage: pnlPercent,
-          exchange: holding.exchange || 'NSE',
-          productType: holding.product || 'DELIVERY',
-        });
-      });
-      
-      await Promise.all(portfolioPromises);
-      
-      // Calculate portfolio metrics
-      let totalInvestment = 0;
-      let currentValue = 0;
-      let totalPnL = 0;
-      
-      const processedHoldings = holdings.map(holding => {
-        const investment = holding.quantity * holding.avgPrice;
-        const current = holding.quantity * holding.ltp;
-        const pnl = current - investment;
-        const pnlPercent = investment > 0 ? ((current - investment) / investment) * 100 : 0;
-        
-        totalInvestment += investment;
-        currentValue += current;
-        totalPnL += pnl;
-        
+      if (latestUpdate && latestUpdate > fiveMinutesAgo) {
         return {
-          symbol: holding.tradingSymbol,
-          name: holding.tradingSymbol,
-          quantity: holding.quantity,
-          avgPrice: holding.avgPrice,
-          ltp: holding.ltp,
-          pnl,
-          pnlPercent,
-          exchange: holding.exchange || 'NSE',
-          productType: holding.product || 'DELIVERY',
+          success: true,
+          holdings: cachedPortfolio.holdings,
+          metrics: cachedPortfolio.metrics,
         };
-      });
+      }
 
+      const freshPortfolio = await syncPortfolioFromBroker(dbUser);
       return {
         success: true,
-        holdings: processedHoldings,
-        metrics: {
-          totalInvestment,
-          currentValue,
-          totalPnL,
-          totalPnLPercent: totalInvestment > 0 ? (totalPnL / totalInvestment) * 100 : 0,
-        },
+        holdings: freshPortfolio.holdings,
+        metrics: freshPortfolio.metrics,
       };
     } catch (error) {
       console.error('❌ Error in /api/portfolio:', error);
-      
-      // If Angel One API fails, try to return cached data
+
       try {
         const token = extractBearerToken(request.headers.authorization);
         const user = verifyDashboardToken(token!);
         const dbUser = await User.findOne({ where: { username: user.username } });
         
         if (dbUser) {
-          const dbPortfolio = await Portfolio.findAll({ 
-            where: { userId: dbUser.id },
-            order: [['createdAt', 'DESC']]
-          });
-          
-          if (dbPortfolio.length > 0) {
-            console.log('📊 Returning cached portfolio data due to API failure');
-            
-            let totalInvestment = 0;
-            let currentValue = 0;
-            let totalPnL = 0;
-            
-            const processedHoldings = dbPortfolio.map(holding => {
-              const investment = holding.quantity * holding.averagePrice;
-              const current = holding.quantity * holding.currentPrice;
-              const pnl = current - investment;
-              const pnlPercent = investment > 0 ? ((current - investment) / investment) * 100 : 0;
-              
-              totalInvestment += investment;
-              currentValue += current;
-              totalPnL += pnl;
-              
-              return {
-                symbol: holding.symbol,
-                name: holding.name,
-                quantity: holding.quantity,
-                avgPrice: holding.averagePrice,
-                ltp: holding.currentPrice,
-                pnl,
-                pnlPercent,
-                exchange: holding.exchange,
-                productType: holding.productType,
-              };
-            });
-
+          const cachedPortfolio = await buildPortfolioFromDb(dbUser.id);
+          if (cachedPortfolio.holdings.length > 0) {
             return {
               success: true,
-              holdings: processedHoldings,
-              metrics: {
-                totalInvestment,
-                currentValue,
-                totalPnL,
-                totalPnLPercent: totalInvestment > 0 ? (totalPnL / totalInvestment) * 100 : 0,
-              },
+              holdings: cachedPortfolio.holdings,
+              metrics: cachedPortfolio.metrics,
               cached: true,
             };
           }
@@ -2308,19 +2306,21 @@ hapiServer.route({
       const processedPositions = positions.map(position => {
         const pnl = position.pnl || 0;
         const pnlPercent = position.pnlPercentage || 0;
+        const buyPrice = position.buyPrice || position.avgPrice || 0;
+        const currentPrice = position.ltp || 0;
         
         return {
-          symbol: position.tradingSymbol,
-          name: position.companyName || position.tradingSymbol,
-          quantity: position.netQuantity,
-          buyPrice: position.buyPrice,
-          currentPrice: position.ltp,
-          pnl,
-          pnlPercent,
+          symbol: position.tradingSymbol || position.symbol || '',
+          name: position.companyName || position.tradingSymbol || position.symbol || '',
+          quantity: position.netQuantity || position.quantity || 0,
+          buyPrice: buyPrice,
+          currentPrice: currentPrice,
+          pnl: pnl,
+          pnlPercent: pnlPercent,
           exchange: position.exchange || 'NSE',
-          productType: position.product,
-          buyType: position.buyType,
-          sellType: position.sellType
+          productType: position.product || 'MIS',
+          buyType: position.buyType || 'REGULAR',
+          sellType: position.sellType || 'REGULAR'
         };
       });
       
@@ -2345,7 +2345,7 @@ hapiServer.route({
 hapiServer.route({
   method: 'GET',
   path: '/api/bigmoney',
-  handler: async (request) => {
+  handler: async (request, h) => {
     try {
       // Big money flow data - sectors attracting institutional money
       const moneyFlow = [
@@ -2474,6 +2474,363 @@ hapiServer.route({
 
 hapiServer.route({
   method: 'GET',
+  path: '/api/journal',
+  handler: async (request, h) => {
+    try {
+      const token = extractBearerToken(request.headers.authorization);
+      const user = verifyDashboardToken(token!);
+      const dbUser = await User.findOne({ where: { username: user.username } });
+
+      if (!dbUser) {
+        return h.response({ success: false, message: 'User not found' }).code(404);
+      }
+
+      const analytics = await buildPortfolioAnalytics(dbUser.id);
+      return {
+        success: true,
+        ...analytics,
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/journal:', error);
+      return {
+        success: false,
+        message: `Journal fetch failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/journal/export',
+  handler: async (request, h) => {
+    try {
+      const token = extractBearerToken(request.headers.authorization);
+      const user = verifyDashboardToken(token!);
+      const dbUser = await User.findOne({ where: { username: user.username } });
+
+      if (!dbUser) {
+        return h.response({ success: false, message: 'User not found' }).code(404);
+      }
+
+      const csv = await buildJournalCsv(dbUser.id);
+      return h
+        .response(csv)
+        .type('text/csv; charset=utf-8')
+        .header('Content-Disposition', `attachment; filename="trade-journal-${getIstDateKey()}.csv"`);
+    } catch (error) {
+      console.error('❌ Error in /api/journal/export:', error);
+      return {
+        success: false,
+        message: `Journal export failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/portfolio/analytics',
+  handler: async (request, h) => {
+    try {
+      const token = extractBearerToken(request.headers.authorization);
+      const user = verifyDashboardToken(token!);
+      const dbUser = await User.findOne({ where: { username: user.username } });
+
+      if (!dbUser) {
+        return h.response({ success: false, message: 'User not found' }).code(404);
+      }
+
+      const analytics = await buildPortfolioAnalytics(dbUser.id);
+      const portfolio = await buildPortfolioFromDb(dbUser.id);
+
+      return {
+        success: true,
+        summary: analytics.summary,
+        realisedCurve: analytics.realisedCurve,
+        unrealisedCurve: analytics.unrealisedCurve,
+        metrics: portfolio.metrics,
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/portfolio/analytics:', error);
+      return {
+        success: false,
+        message: `Portfolio analytics failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/alerts/ath',
+  handler: async (_request, _h) => {
+    try {
+      const universe = (cachedStocks ?? []).filter((stock) => stock.price >= stock.high52Week * 0.995 || stock.nearATH);
+      const ranked = universe
+        .sort((a, b) => {
+          const aDistance = a.high52Week - a.price;
+          const bDistance = b.high52Week - b.price;
+          return aDistance - bDistance;
+        })
+        .slice(0, 20)
+        .map((stock) => ({
+          symbol: stock.symbol,
+          name: stock.name,
+          price: stock.price,
+          high52Week: stock.high52Week,
+          distancePercent: Number((((stock.price - stock.high52Week) / stock.high52Week) * 100).toFixed(2)),
+          exchange: stock.exchange,
+          bullish: stock.bullish,
+          index: stock.index,
+        }));
+
+      return {
+        success: true,
+        alerts: ranked,
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/alerts/ath:', error);
+      return {
+        success: false,
+        message: `ATH alerts failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/market-news',
+  handler: async () => {
+    try {
+      const items = await newsService.getLatest();
+      return {
+        success: true,
+        items,
+        market: 'India',
+        lastUpdatedAt: new Date().toISOString(),
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/market-news:', error);
+      return {
+        success: false,
+        message: `Market news fetch failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/market-scout',
+  handler: async () => {
+    try {
+      const scout = await marketScoutService.getScoutSummary();
+      return {
+        success: true,
+        ...scout,
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/market-scout:', error);
+      return {
+        success: false,
+        message: `Market scout fetch failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/global-macro',
+  handler: async () => {
+    try {
+      const snapshot = await globalMacroService.getSnapshot();
+      return {
+        success: true,
+        ...snapshot,
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/global-macro:', error);
+      return {
+        success: false,
+        message: `Global macro fetch failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/recommendations',
+  handler: async (request, h) => {
+    try {
+      const token = extractBearerToken(request.headers.authorization);
+      const user = verifyDashboardToken(token!);
+      const dbUser = await User.findOne({ where: { username: user.username } });
+
+      if (!dbUser) {
+        return h.response({ success: false, message: 'User not found' }).code(404);
+      }
+
+      const [portfolio, journal, macro] = await Promise.all([
+        buildPortfolioFromDb(dbUser.id),
+        buildPortfolioAnalytics(dbUser.id),
+        globalMacroService.getSnapshot(),
+      ]);
+
+      const investorPlaybooks = [
+        {
+          title: 'Buffett Lens',
+          focus: 'Concentrate on businesses you can hold through noise.',
+          action:
+            portfolio.metrics.totalPnLPercent > 0
+              ? 'Keep adding only to holdings where conviction is business-led, not price-led.'
+              : 'Do not average down weak businesses just because they are cheaper.',
+        },
+        {
+          title: 'Druckenmiller Lens',
+          focus: 'Press only when price action and macro are aligned.',
+          action:
+            macro.regime === 'RISK_ON'
+              ? 'Allow more aggression in leaders only when the market and your book are both working.'
+              : 'Stay selective and preserve cash until the tape and macro backdrop improve together.',
+        },
+        {
+          title: 'Minervini Lens',
+          focus: 'Own strength, cut weakness fast.',
+          action:
+            journal.summary.autoSellRate > 50
+              ? 'Your process already respects exits; improve entries so fewer names need forced exits.'
+              : 'Tighten your sell discipline so laggards stop consuming mental and financial capital.',
+        },
+        {
+          title: 'Dalio Lens',
+          focus: 'Balance exposures across different macro outcomes.',
+          action:
+            macro.regime === 'DEFENSIVE'
+              ? 'Bias toward lower-beta sectors, cash, and resilient earnings until cross-asset pressure cools.'
+              : 'Pair cyclicals with exporters or defensives so one macro shock does not dominate your book.',
+        },
+      ];
+
+      const buildSuggestions = [
+        {
+          title: 'Position Sizing Engine',
+          reason: 'Size by volatility and conviction instead of gut feel.',
+          impact: 'Keeps one bad idea from dominating the book.',
+        },
+        {
+          title: 'Sector Exposure Heatmap',
+          reason: 'A fund manager watches hidden concentration, not just ticker count.',
+          impact: 'Prevents accidental overexposure to themes like banks, PSU, or IT.',
+        },
+        {
+          title: 'Earnings and Event Risk Calendar',
+          reason: 'Big gaps often come from scheduled catalysts, not random noise.',
+          impact: 'Lets you reduce size before binary events.',
+        },
+        {
+          title: 'Benchmark Attribution',
+          reason: 'You need to know whether your alpha is real or just market beta.',
+          impact: 'Separates stock-picking skill from index drift.',
+        },
+        {
+          title: 'Playbook Scorecards',
+          reason: 'Track which setup types actually make money for you.',
+          impact: 'Turns trading style into measurable edge.',
+        },
+      ];
+
+      return {
+        success: true,
+        snapshot: {
+          portfolio: portfolio.metrics,
+          journal: journal.summary,
+          macroRegime: macro.regime,
+        },
+        investorPlaybooks,
+        buildSuggestions,
+        macroImplications: macro.implications,
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/recommendations:', error);
+      return {
+        success: false,
+        message: `Recommendations fetch failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/project-report/pdf',
+  handler: async (_request, h) => {
+    try {
+      const pdf = projectReportService.buildPdf();
+      return h.response(pdf)
+        .type('application/pdf')
+        .header('Content-Disposition', 'attachment; filename="trade-gate-build-summary.pdf"');
+    } catch (error) {
+      console.error('❌ Error in /api/project-report/pdf:', error);
+      return {
+        success: false,
+        message: `Project report generation failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/automation/runs',
+  handler: async (request, h) => {
+    try {
+      const token = extractBearerToken(request.headers.authorization);
+      const user = verifyDashboardToken(token!);
+      const dbUser = await User.findOne({ where: { username: user.username } });
+
+      if (!dbUser) {
+        return h.response({ success: false, message: 'User not found' }).code(404);
+      }
+
+      const runs = await AutoSellRunModel.findAll({
+        where: { userId: dbUser.id },
+        order: [['executedAt', 'DESC']],
+        limit: 30,
+      });
+
+      return {
+        success: true,
+        runs: runs.map((run) => ({
+          id: run.id,
+          symbol: run.symbol,
+          tradeDate: run.tradeDate,
+          stage: run.stage,
+          status: run.status,
+          triggerPrice: run.triggerPrice,
+          yesterdayLow: run.yesterdayLow,
+          closePrice: run.closePrice,
+          quantity: run.quantity,
+          orderId: run.orderId,
+          message: run.message,
+          executedAt: run.executedAt,
+        })),
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/automation/runs:', error);
+      return {
+        success: false,
+        message: `Automation runs fetch failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
   path: '/{param*}',
   handler: async (request, h) => {
     if (!frontendBuildExists()) {
@@ -2502,8 +2859,7 @@ export const startServer = async () => {
     await hapiServer.start();
     console.log(`🚀 Server running on ${hapiServer.info.uri}`);
 
-    // Schedule price update 30 minutes before market close (3:00 PM IST)
-    schedulePriceUpdate();
+    scheduleAutomationLoops();
 
     if (!isDashboardAuthConfigured()) {
       console.warn('⚠️ Dashboard auth is not fully configured. Set DASHBOARD_USERNAME, DASHBOARD_PASSWORD or DASHBOARD_PASSWORD_HASH, and JWT_SECRET.');
@@ -2514,14 +2870,11 @@ export const startServer = async () => {
   }
 };
 
-const schedulePriceUpdate = () => {
-  // Indian market closes at 3:30 PM IST, so update at 3:00 PM IST
-  const updateSchedule = '0 15 * * 1-5'; // Cron expression: 3:00 PM IST, Monday-Friday
-  
-  console.log('📅 Scheduled price updates for 3:00 PM IST (Mon-Fri)');
-  
-  // In production, use a proper cron library like node-cron
-  // For now, this is a placeholder for the scheduled task
+const scheduleAutomationLoops = () => {
+  const executedBySlot = new Set<string>();
+
+  console.log('📅 Scheduled auto-sell scans for 3:00 PM IST and 3:35 PM IST (Mon-Fri)');
+
   setInterval(() => {
     const now = new Date();
     const istTime = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
@@ -2529,11 +2882,35 @@ const schedulePriceUpdate = () => {
     const minutes = istTime.getMinutes();
     const day = istTime.getDay();
 
-    // Check if it's 3:00 PM IST on a weekday
-    if (day >= 1 && day <= 5 && hours === 15 && minutes === 0) {
-      console.log('🔄 Running scheduled price update...');
-      // Here you would fetch latest prices from AngelOne API and update your database
-      // For mock data, we'll just log the action
+    if (day < 1 || day > 5) {
+      return;
     }
-  }, 60000); // Check every minute
+
+    const dateKey = getIstDateKey(istTime);
+    const slots = [
+      { hours: 15, minutes: 0, key: `${dateKey}:PRE_CLOSE_SCAN`, stage: 'PRE_CLOSE_SCAN' as const },
+      { hours: 15, minutes: 35, key: `${dateKey}:CLOSE_CONFIRMATION`, stage: 'CLOSE_CONFIRMATION' as const },
+    ];
+
+    for (const slot of slots) {
+      if (hours === slot.hours && minutes === slot.minutes && !executedBySlot.has(slot.key)) {
+        executedBySlot.add(slot.key);
+        void autoSellService.evaluateAllUsers(slot.stage);
+      }
+    }
+
+    if (executedBySlot.size > 10) {
+      for (const key of Array.from(executedBySlot)) {
+        if (!key.startsWith(dateKey)) {
+          executedBySlot.delete(key);
+        }
+      }
+    }
+  }, 15000);
+
+  setInterval(() => {
+    void newsService.refresh().catch((error) => {
+      console.error('❌ Scheduled market news refresh failed:', error);
+    });
+  }, 15 * 60 * 1000);
 };

@@ -133,6 +133,127 @@ class GlobalMacroService {
 
   private readonly cacheTtlMs = 15 * 60 * 1000;
 
+  private readonly fallbackSnapshot = {
+    regime: 'BALANCED' as const,
+    lastUpdatedAt: new Date().toISOString(),
+    signals: [
+      {
+        id: 'SP500',
+        label: 'S&P 500',
+        category: 'equity' as const,
+        indiaImpact: SERIES[0].indiaImpact,
+        value: 5250,
+        previousValue: 5210,
+        change: 40,
+        changePercent: 0.77,
+        asOf: new Date().toISOString().split('T')[0],
+        tone: 'RISK_ON',
+      },
+      {
+        id: 'NASDAQCOM',
+        label: 'Nasdaq Composite',
+        category: 'equity' as const,
+        indiaImpact: SERIES[1].indiaImpact,
+        value: 16740,
+        previousValue: 16610,
+        change: 130,
+        changePercent: 0.78,
+        asOf: new Date().toISOString().split('T')[0],
+        tone: 'RISK_ON',
+      },
+      {
+        id: 'DJIA',
+        label: 'Dow Jones',
+        category: 'equity' as const,
+        indiaImpact: SERIES[2].indiaImpact,
+        value: 39240,
+        previousValue: 39110,
+        change: 130,
+        changePercent: 0.33,
+        asOf: new Date().toISOString().split('T')[0],
+        tone: 'NEUTRAL',
+      },
+      {
+        id: 'NIKKEI225',
+        label: 'Nikkei 225',
+        category: 'equity' as const,
+        indiaImpact: SERIES[3].indiaImpact,
+        value: 38460,
+        previousValue: 38310,
+        change: 150,
+        changePercent: 0.39,
+        asOf: new Date().toISOString().split('T')[0],
+        tone: 'NEUTRAL',
+      },
+      {
+        id: 'VIXCLS',
+        label: 'VIX',
+        category: 'volatility' as const,
+        indiaImpact: SERIES[4].indiaImpact,
+        value: 15.9,
+        previousValue: 15.4,
+        change: 0.5,
+        changePercent: 3.25,
+        asOf: new Date().toISOString().split('T')[0],
+        tone: 'NEUTRAL',
+      },
+      {
+        id: 'DCOILBRENTEU',
+        label: 'Brent Crude',
+        category: 'commodity' as const,
+        indiaImpact: SERIES[5].indiaImpact,
+        value: 83.2,
+        previousValue: 82.1,
+        change: 1.1,
+        changePercent: 1.34,
+        asOf: new Date().toISOString().split('T')[0],
+        tone: 'NEUTRAL',
+      },
+      {
+        id: 'DEXINUS',
+        label: 'USD/INR',
+        category: 'fx' as const,
+        indiaImpact: SERIES[6].indiaImpact,
+        value: 83.2,
+        previousValue: 83.45,
+        change: -0.25,
+        changePercent: -0.3,
+        asOf: new Date().toISOString().split('T')[0],
+        tone: 'NEUTRAL',
+      },
+      {
+        id: 'DTWEXBGS',
+        label: 'US Dollar Index',
+        category: 'fx' as const,
+        indiaImpact: SERIES[7].indiaImpact,
+        value: 121.8,
+        previousValue: 122.2,
+        change: -0.4,
+        changePercent: -0.33,
+        asOf: new Date().toISOString().split('T')[0],
+        tone: 'NEUTRAL',
+      },
+      {
+        id: 'DGS10',
+        label: 'US 10Y Yield',
+        category: 'rates' as const,
+        indiaImpact: SERIES[8].indiaImpact,
+        value: 4.21,
+        previousValue: 4.18,
+        change: 0.03,
+        changePercent: 0.72,
+        asOf: new Date().toISOString().split('T')[0],
+        tone: 'NEUTRAL',
+      },
+    ],
+    implications: [
+      'Fallback macro mode is active, so the dashboard is staying usable even if the live FRED feed is unavailable.',
+      'Crude and the rupee are not flashing a major stress signal in the fallback regime, which keeps India in a balanced posture.',
+      'Use this view as directional context first, then combine it with your stock-level trend and journal data.',
+      'When live data resumes, the regime and implications will refresh automatically.',
+    ],
+  };
+
   private async fetchSeries(seriesId: string) {
     const response = await axios.get<string>(
       `https://fred.stlouisfed.org/graph/fredgraph.csv?id=${seriesId}`,
@@ -207,7 +328,18 @@ class GlobalMacroService {
       return this.cache.data;
     }
 
-    const data = await this.buildSnapshot();
+    let data;
+
+    try {
+      data = await this.buildSnapshot();
+    } catch (error) {
+      console.error('⚠️ Global macro live fetch failed, serving fallback snapshot:', error);
+      data = {
+        ...this.fallbackSnapshot,
+        lastUpdatedAt: new Date().toISOString(),
+      };
+    }
+
     this.cache = {
       timestamp: Date.now(),
       data,

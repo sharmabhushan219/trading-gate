@@ -74,7 +74,7 @@ const RecommendationsPage = () => {
             Logout
           </Button>
         </Box>
-        <Alert severity="error">The recommendations page could not be loaded.</Alert>
+        <Alert severity="error">{recommendationsQuery.data?.message || 'The recommendations page could not be loaded.'}</Alert>
       </Box>
     )
   }

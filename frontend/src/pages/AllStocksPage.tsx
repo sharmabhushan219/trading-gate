@@ -74,9 +74,9 @@ const AllStocksPage = () => {
             stock.name.toLowerCase().includes(searchQuery.toLowerCase());
 
         const matchesMarketCap = marketCapFilter === 'ALL' ||
-            (marketCapFilter === 'LARGE_CAP' && stock.marketCap === 'LARGE') ||
-            (marketCapFilter === 'MID_CAP' && stock.marketCap === 'MID') ||
-            (marketCapFilter === 'SMALL_CAP' && stock.marketCap === 'SMALL');
+            (marketCapFilter === 'LARGE_CAP' && stock.marketCap === 'LARGE_CAP') ||
+            (marketCapFilter === 'MID_CAP' && stock.marketCap === 'MID_CAP') ||
+            (marketCapFilter === 'SMALL_CAP' && stock.marketCap === 'SMALL_CAP');
 
         const matchesTrend = trendFilter === 'ALL' ||
             (trendFilter === 'BULLISH' && stock.bullish) ||

@@ -31,6 +31,7 @@ import instrumentService from './services/angel/instrument.service.js';
 import newsService from './services/market/news.service.js';
 import globalMacroService from './services/market/global-macro.service.js';
 import marketScoutService from './services/market/market-scout.service.js';
+import stockProfileService from './services/market/stock-profile.service.js';
 import autoSellService from './services/portfolio/auto-sell.service.js';
 import projectReportService from './services/report/project-report.service.js';
 import AutoSellRunModel from './models/auto-sell-run.model.js';
@@ -183,6 +184,9 @@ const bootstrapLegacyTrades = async () => {
 const formatDate = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
+const formatDateForCandles = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 const getIstMinutes = () => {
   const now = new Date();
   const parts = new Intl.DateTimeFormat('en-GB', {
@@ -203,16 +207,16 @@ const getFromDate = () => {
 const getCandlesForAnalysis = async (userId: string, apiKey?: string) => {
   const now = new Date();
   const from = getFromDate();
-  console.log('Fetching from:', formatDate(from), 'to:', formatDate(now))
+  console.log('📊 Fetching candles from:', formatDateForCandles(from), 'to:', formatDateForCandles(now))
   const candles = await angelService.getCandles(
     userId,
     'NIFTY',
-    formatDate(from),
-    formatDate(now),
-    'FIFTEEN_MINUTE',
+    formatDateForCandles(from),
+    formatDateForCandles(now),
+    'ONE_DAY',
     apiKey
   );
-  console.log('Candles received:', candles.length)
+  console.log(`📈 Candles received: ${candles.length}`)
   return candles;
 }
 
@@ -1901,37 +1905,6 @@ hapiServer.route({
         return h.response({ success: false, message: 'User not found' }).code(404);
       }
 
-      // Login to Angel One if not already logged in
-      if (!angelService.getJwtToken(user.username)) {
-        await angelService.login(
-          user.username,
-          dbUser.angelClientId,
-          dbUser.angelPin,
-          dbUser.angelTotpSecret || undefined,
-          dbUser.angelApiKey || undefined
-        );
-      }
-
-      // Fetch historical data for different timeframes
-      const now = new Date();
-      const oneYearAgo = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
-      const oneMonthAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-      const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-      
-      // Use historical dates that are more likely to have data
-      // Market is closed on weekends, so use last working day
-      const lastWorkingDay = new Date(now);
-      if (lastWorkingDay.getDay() === 0) { // Sunday
-        lastWorkingDay.setDate(lastWorkingDay.getDate() - 2);
-      } else if (lastWorkingDay.getDay() === 6) { // Saturday
-        lastWorkingDay.setDate(lastWorkingDay.getDate() - 1);
-      }
-      
-      // Use dates from last year to ensure data is available
-      const historicalEnd = new Date(2024, 11, 31); // Dec 31, 2024
-      const historicalStart = new Date(2024, 0, 1); // Jan 1, 2024
-
-      // Format dates for Angel One API (YYYY-MM-DD HH:MM:SS)
       const formatDate = (date: Date) => {
         const year = date.getFullYear();
         const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -1941,266 +1914,91 @@ hapiServer.route({
         const seconds = String(date.getSeconds()).padStart(2, '0');
         return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
       };
+      const normalizeCandles = (candles: any[] = []) =>
+        candles
+          .filter((candle) => candle && candle.timestamp && Number.isFinite(Number(candle.close)))
+          .map((candle) => ({
+            timestamp: String(candle.timestamp).split('T')[0],
+            open: Number(candle.open),
+            high: Number(candle.high),
+            low: Number(candle.low),
+            close: Number(candle.close),
+            volume: Number(candle.volume ?? 0),
+          }));
 
-      console.log(`📈 Fetching historical data for ${symbol}...`);
-      
-      // Try to fetch different timeframes, but handle errors gracefully
-      let dailyData: any[] = [];
-      let weeklyData: any[] = [];
-      let monthlyData: any[] = [];
-      
+      const liveQuote = cachedStocks?.find((stock) => stock.symbol === symbol.toUpperCase());
+      const profile = await stockProfileService.getBaseProfile(symbol.toUpperCase());
+      const now = new Date();
+      const dailyStart = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
+      const weeklyStart = new Date(now.getTime() - 730 * 24 * 60 * 60 * 1000);
+      const monthlyStart = new Date(now.getTime() - 6 * 365 * 24 * 60 * 60 * 1000);
+      let liveDaily: any[] = [];
+      let liveWeekly: any[] = [];
+      let liveMonthly: any[] = [];
+
       try {
-        // Fetch different timeframes with error handling using historical dates
+        if (!angelService.getJwtToken(user.username)) {
+          await angelService.login(
+            user.username,
+            dbUser.angelClientId,
+            dbUser.angelPin,
+            dbUser.angelTotpSecret || undefined,
+            dbUser.angelApiKey || undefined
+          );
+        }
+
         const results = await Promise.allSettled([
           angelService.getCandles(
             user.username,
             symbol,
-            formatDate(historicalStart),
-            formatDate(historicalEnd),
+            formatDateForCandles(dailyStart),
+            formatDateForCandles(now),
             'ONE_DAY',
             dbUser.angelApiKey || undefined
           ),
           angelService.getCandles(
             user.username,
             symbol,
-            formatDate(historicalStart),
-            formatDate(historicalEnd),
+            formatDateForCandles(weeklyStart),
+            formatDateForCandles(now),
             'ONE_WEEK',
             dbUser.angelApiKey || undefined
           ),
           angelService.getCandles(
             user.username,
             symbol,
-            formatDate(historicalStart),
-            formatDate(historicalEnd),
+            formatDateForCandles(monthlyStart),
+            formatDateForCandles(now),
             'ONE_MONTH',
             dbUser.angelApiKey || undefined
-          )
+          ),
         ]);
 
-        dailyData = results[0].status === 'fulfilled' ? results[0].value : [];
-        weeklyData = results[1].status === 'fulfilled' ? results[1].value : [];
-        monthlyData = results[2].status === 'fulfilled' ? results[2].value : [];
-        
-        if (dailyData.length === 0 && weeklyData.length === 0 && monthlyData.length === 0) {
-          console.log(`⚠️ No real data for ${symbol}, using mock data`);
-        } else {
-          console.log(`✅ Found real data: ${dailyData.length} daily, ${weeklyData.length} weekly, ${monthlyData.length} monthly`);
-        }
-      } catch (error) {
-        console.error(`❌ Error fetching historical data for ${symbol}:`, error);
+        liveDaily = results[0].status === 'fulfilled' ? normalizeCandles(results[0].value) : [];
+        liveWeekly = results[1].status === 'fulfilled' ? normalizeCandles(results[1].value) : [];
+        liveMonthly = results[2].status === 'fulfilled' ? normalizeCandles(results[2].value) : [];
+      } catch (brokerError) {
+        console.error(`⚠️ Live candle fetch failed for ${symbol}, using resilient fallback:`, brokerError);
       }
 
-      // If no real data, fall back to mock data
-      let finalWeeklyData = weeklyData;
-      let finalDailyData = dailyData;
-      let finalMonthlyData = monthlyData;
-
-      if (weeklyData.length === 0 && dailyData.length === 0 && monthlyData.length === 0) {
-        console.log(`⚠️ No real data for ${symbol}, using realistic mock data`);
-        
-        // Generate realistic mock data with proper trends
-        const basePrice = 1000 + Math.random() * 4000; // Base price for this stock
-        const trend = Math.random() > 0.5 ? 1 : -1; // Overall trend direction
-        const volatility = 0.02 + Math.random() * 0.03; // Daily volatility
-        
-        finalWeeklyData = Array.from({ length: 52 }, (_, i) => {
-          const weekStart = new Date();
-          weekStart.setDate(weekStart.getDate() - (52 - i) * 7);
-          
-          // Create realistic price progression with trend and volatility
-          const weekProgress = i / 52;
-          const trendInfluence = trend * weekProgress * 0.2; // Gradual trend
-          const randomWalk = (Math.random() - 0.5) * volatility;
-          
-          const open = basePrice * (1 + trendInfluence + randomWalk * 10);
-          const close = open * (1 + (Math.random() - 0.5) * volatility * 5);
-          const high = Math.max(open, close) * (1 + Math.random() * volatility * 2);
-          const low = Math.min(open, close) * (1 - Math.random() * volatility * 2);
-          
-          return {
-            timestamp: weekStart.toISOString().split('T')[0],
-            open: Number(open.toFixed(2)),
-            high: Number(high.toFixed(2)),
-            low: Number(low.toFixed(2)),
-            close: Number(close.toFixed(2)),
-            volume: Math.floor(100000 + Math.random() * 900000) // Realistic volume range
-          };
-        });
-
-        // Generate daily data with more granular movements
-        let currentDailyPrice = basePrice;
-        finalDailyData = Array.from({ length: 30 }, (_, i) => {
-          const date = new Date();
-          date.setDate(date.getDate() - (30 - i));
-          
-          const dayProgress = i / 30;
-          const trendInfluence = trend * dayProgress * 0.15;
-          const randomWalk = (Math.random() - 0.5) * volatility;
-          
-          const open = currentDailyPrice;
-          const change = (trendInfluence + randomWalk) * 3;
-          const close = open * (1 + change);
-          const high = Math.max(open, close) * (1 + Math.random() * volatility);
-          const low = Math.min(open, close) * (1 - Math.random() * volatility);
-          
-          currentDailyPrice = close; // Next day opens at today's close
-          
-          return {
-            timestamp: date.toISOString().split('T')[0],
-            open: Number(open.toFixed(2)),
-            high: Number(high.toFixed(2)),
-            low: Number(low.toFixed(2)),
-            close: Number(close.toFixed(2)),
-            volume: Math.floor(50000 + Math.random() * 450000)
-          };
-        });
-
-        // Generate monthly data with larger swings
-        let currentMonthlyPrice = basePrice;
-        finalMonthlyData = Array.from({ length: 12 }, (_, i) => {
-          const date = new Date();
-          date.setMonth(date.getMonth() - (12 - i));
-          
-          const monthProgress = i / 12;
-          const trendInfluence = trend * monthProgress * 0.25;
-          const randomWalk = (Math.random() - 0.5) * volatility * 2;
-          
-          const open = currentMonthlyPrice;
-          const change = (trendInfluence + randomWalk) * 5;
-          const close = open * (1 + change);
-          const high = Math.max(open, close) * (1 + Math.random() * volatility * 3);
-          const low = Math.min(open, close) * (1 - Math.random() * volatility * 3);
-          
-          currentMonthlyPrice = close;
-          
-          return {
-            timestamp: date.toISOString().split('T')[0],
-            open: Number(open.toFixed(2)),
-            high: Number(high.toFixed(2)),
-            low: Number(low.toFixed(2)),
-            close: Number(close.toFixed(2)),
-            volume: Math.floor(200000 + Math.random() * 1800000)
-          };
-        });
-      } else {
-        // If we have some data but not all, generate mock data for missing timeframes
-        if (dailyData.length === 0) {
-          finalDailyData = Array.from({ length: 30 }, (_, i) => {
-            const date = new Date();
-            date.setDate(date.getDate() - (30 - i));
-            
-            const open = 1000 + Math.random() * 5000;
-            const close = open * (1 + (Math.random() - 0.5) * 0.05);
-            const high = Math.max(open, close) * (1 + Math.random() * 0.02);
-            const low = Math.min(open, close) * (1 - Math.random() * 0.02);
-            
-            return {
-              timestamp: date.toISOString().split('T')[0],
-              open: open,
-              high: high,
-              low: low,
-              close: close,
-              volume: Math.floor(Math.random() * 1000000)
-            };
-          });
+      const stockData = stockProfileService.buildStockDetail(
+        profile,
+        liveQuote
+          ? {
+              price: liveQuote.price,
+              changePercent: liveQuote.changePercent,
+              volume: liveQuote.volume,
+              high52Week: liveQuote.high52Week,
+            }
+          : undefined,
+        {
+          '1D': liveDaily,
+          '1W': liveWeekly,
+          '1M': liveMonthly,
         }
-        
-        if (weeklyData.length === 0) {
-          finalWeeklyData = Array.from({ length: 52 }, (_, i) => {
-            const weekStart = new Date();
-            weekStart.setDate(weekStart.getDate() - (52 - i) * 7);
-            
-            const open = 1000 + Math.random() * 5000;
-            const close = open * (1 + (Math.random() - 0.5) * 0.1);
-            const high = Math.max(open, close) * (1 + Math.random() * 0.05);
-            const low = Math.min(open, close) * (1 - Math.random() * 0.05);
-            
-            return {
-              timestamp: weekStart.toISOString().split('T')[0],
-              open: open,
-              high: high,
-              low: low,
-              close: close,
-              volume: Math.floor(Math.random() * 1000000)
-            };
-          });
-        }
-        
-        if (monthlyData.length === 0) {
-          finalMonthlyData = Array.from({ length: 12 }, (_, i) => {
-            const date = new Date();
-            date.setMonth(date.getMonth() - (12 - i));
-            
-            const open = 1000 + Math.random() * 5000;
-            const close = open * (1 + (Math.random() - 0.5) * 0.15);
-            const high = Math.max(open, close) * (1 + Math.random() * 0.1);
-            const low = Math.min(open, close) * (1 - Math.random() * 0.1);
-            
-            return {
-              timestamp: date.toISOString().split('T')[0],
-              open: open,
-              high: high,
-              low: low,
-              close: close,
-              volume: Math.floor(Math.random() * 5000000)
-            };
-          });
-        }
-      }
+      );
 
-      // Get current price from the latest data
-      const currentPrice = finalWeeklyData.length > 0 
-        ? finalWeeklyData[finalWeeklyData.length - 1].close 
-        : 1000 + Math.random() * 5000;
-
-      const previousPrice = finalWeeklyData.length > 1 
-        ? finalWeeklyData[finalWeeklyData.length - 2].close 
-        : currentPrice;
-
-      const change = currentPrice - previousPrice;
-      const changePercent = previousPrice > 0 ? (change / previousPrice) * 100 : 0;
-
-      // Mock additional stock data
-      const stockData = {
-        symbol,
-        name: `${symbol} Limited`,
-        price: currentPrice,
-        change,
-        changePercent,
-        volume: Math.floor(Math.random() * 10000000),
-        marketCap: 'LARGE_CAP',
-        exchange: 'NSE',
-        bullish: changePercent > 0,
-        nearATH: Math.random() > 0.85,
-        high52Week: currentPrice * 1.2,
-        weeklyData: finalWeeklyData,
-        dailyData: finalDailyData,
-        monthlyData: finalMonthlyData,
-        rsi: 50 + Math.random() * 30,
-        macd: Math.random() * 20 - 10,
-        ema20: currentPrice * (1 + (Math.random() - 0.5) * 0.05),
-        support: currentPrice * 0.95,
-        resistance: currentPrice * 1.05,
-        patterns: [
-          { type: 'DOUBLE_BOTTOM', strength: 'Strong', description: 'Forming double bottom pattern with strong reversal signal' },
-          { type: 'BULLISH_FLAG', strength: 'Moderate', description: 'Bullish flag pattern indicating continuation' },
-        ],
-        fundamental: {
-          marketCap: 5000000000000,
-          pe: 20 + Math.random() * 10,
-          pb: 2 + Math.random() * 2,
-          dividendYield: 1 + Math.random() * 2,
-          roe: 15 + Math.random() * 10,
-          debtEquity: 0.2 + Math.random() * 0.5,
-          eps: 50 + Math.random() * 50,
-          description: `${symbol} is a leading company in its sector with strong market presence and consistent performance over years. The company has demonstrated robust financial health and continues to deliver value to shareholders through strategic initiatives and operational excellence.`,
-          sector: 'Technology',
-          industry: 'Software Services',
-        },
-      };
-
-      return h.response({ stock: stockData }).code(200);
+      return h.response({ success: true, stock: stockData }).code(200);
     } catch (error) {
       console.error('❌ Error in /api/stock:', error);
       return { success: false, message: `Stock fetch failed: ${error instanceof Error ? error.message : 'Unknown error'}`, error: 'FETCH_FAILED' };

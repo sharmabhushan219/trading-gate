@@ -396,7 +396,7 @@ export const fetchAthAlerts = async (): Promise<{ success: boolean; alerts: AthA
   return response.data
 }
 
-export const fetchMarketNews = async (): Promise<{ success: boolean; items: MarketNewsItem[]; market: string; lastUpdatedAt: string }> => {
+export const fetchMarketNews = async (): Promise<{ success: boolean; message?: string; items: MarketNewsItem[]; market: string; lastUpdatedAt: string }> => {
   const response = await api.get('/api/market-news')
   return response.data
 }
@@ -421,6 +421,7 @@ export interface GlobalMacroSignal {
 
 export interface GlobalMacroResponse {
   success: boolean
+  message?: string
   regime: 'DEFENSIVE' | 'BALANCED' | 'RISK_ON'
   lastUpdatedAt: string
   signals: GlobalMacroSignal[]
@@ -429,6 +430,7 @@ export interface GlobalMacroResponse {
 
 export interface RecommendationsResponse {
   success: boolean
+  message?: string
   snapshot: {
     portfolio: PortfolioAnalyticsResponse['metrics']
     journal: PortfolioAnalyticsSummary
@@ -480,6 +482,7 @@ export interface ScoutStock {
 
 export interface MarketScoutResponse {
   success: boolean
+  message?: string
   generatedAt: string
   notes: string[]
   categories: {

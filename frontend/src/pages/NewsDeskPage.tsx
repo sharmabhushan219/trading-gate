@@ -60,7 +60,7 @@ const NewsDeskPage = () => {
             Logout
           </Button>
         </Box>
-        <Alert severity="error">The 24x7 news desk could not be loaded.</Alert>
+        <Alert severity="error">{newsQuery.data?.message || 'The 24x7 news desk could not be loaded.'}</Alert>
       </Box>
     )
   }
@@ -119,48 +119,52 @@ const NewsDeskPage = () => {
         </Box>
       </Paper>
 
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-        {items.map((item) => (
-          <Paper key={item.id} sx={panelSx}>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 1 }}>
-              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                <Chip
-                  label={item.impact}
-                  size="small"
-                  sx={{
-                    bgcolor:
-                      item.impact === 'HIGH'
-                        ? 'rgba(248,113,113,0.14)'
-                        : item.impact === 'MEDIUM'
-                          ? 'rgba(251,191,36,0.14)'
-                          : 'rgba(45,212,191,0.12)',
-                    color:
-                      item.impact === 'HIGH'
-                        ? '#fca5a5'
-                        : item.impact === 'MEDIUM'
-                          ? '#fde68a'
-                          : '#99f6e4',
-                  }}
-                />
-                <Chip label={item.source} size="small" sx={{ bgcolor: 'rgba(148,163,184,0.16)', color: '#cbd5e1' }} />
+      {items.length === 0 ? (
+        <Alert severity="info">No headlines are cached yet. The desk will populate as feeds refresh.</Alert>
+      ) : (
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+          {items.map((item) => (
+            <Paper key={item.id} sx={panelSx}>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 1 }}>
+                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                  <Chip
+                    label={item.impact}
+                    size="small"
+                    sx={{
+                      bgcolor:
+                        item.impact === 'HIGH'
+                          ? 'rgba(248,113,113,0.14)'
+                          : item.impact === 'MEDIUM'
+                            ? 'rgba(251,191,36,0.14)'
+                            : 'rgba(45,212,191,0.12)',
+                      color:
+                        item.impact === 'HIGH'
+                          ? '#fca5a5'
+                          : item.impact === 'MEDIUM'
+                            ? '#fde68a'
+                            : '#99f6e4',
+                    }}
+                  />
+                  <Chip label={item.source} size="small" sx={{ bgcolor: 'rgba(148,163,184,0.16)', color: '#cbd5e1' }} />
+                </Box>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                  <UpdateIcon sx={{ fontSize: 14 }} />
+                  {new Date(item.publishedAt).toLocaleString('en-IN')}
+                </Typography>
               </Box>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                <UpdateIcon sx={{ fontSize: 14 }} />
-                {new Date(item.publishedAt).toLocaleString('en-IN')}
+              <Typography variant="h6" fontWeight={800} sx={{ mb: 0.9 }}>
+                {item.headline}
               </Typography>
-            </Box>
-            <Typography variant="h6" fontWeight={800} sx={{ mb: 0.9 }}>
-              {item.headline}
-            </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25 }}>
-              {item.summary || 'Open the original source for the full context.'}
-            </Typography>
-            <Button href={item.link} target="_blank" rel="noreferrer" size="small" sx={{ color: '#7dd3fc', px: 0 }}>
-              Open source
-            </Button>
-          </Paper>
-        ))}
-      </Box>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25 }}>
+                {item.summary || 'Open the original source for the full context.'}
+              </Typography>
+              <Button href={item.link} target="_blank" rel="noreferrer" size="small" sx={{ color: '#7dd3fc', px: 0 }}>
+                Open source
+              </Button>
+            </Paper>
+          ))}
+        </Box>
+      )}
     </Box>
   )
 }

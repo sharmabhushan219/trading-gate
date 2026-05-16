@@ -1,531 +1,580 @@
-import { useState, useEffect, useRef } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-    Box, Typography, Button, Paper, Chip, Divider,
-    CircularProgress, Alert, Tabs, Tab, TextField
-} from '@mui/material';
-import { useNavigate, useParams } from 'react-router-dom';
-import LogoutIcon from '@mui/icons-material/Logout';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import TrendingUpIcon from '@mui/icons-material/TrendingUp';
-import ShowChartIcon from '@mui/icons-material/ShowChart';
-import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
-import { useAuth } from '../auth/AuthProvider';
-import { api, buyStock, sellStock } from '../services/gateApi';
-import { createChart, CandlestickSeries } from 'lightweight-charts';
-import type { IChartApi, ISeriesApi } from 'lightweight-charts';
+  Alert,
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  Divider,
+  Paper,
+  Tab,
+  Tabs,
+  TextField,
+  Typography,
+} from '@mui/material'
+import { useNavigate, useParams } from 'react-router-dom'
+import ArrowBackIcon from '@mui/icons-material/ArrowBack'
+import LogoutIcon from '@mui/icons-material/Logout'
+import ShowChartIcon from '@mui/icons-material/ShowChart'
+import TrendingUpIcon from '@mui/icons-material/TrendingUp'
+import ShoppingCartIcon from '@mui/icons-material/ShoppingCart'
+import { useAuth } from '../auth/AuthProvider'
+import { api, buyStock, sellStock } from '../services/gateApi'
+import { safeToFixed, safeToLocaleString } from '../utils/formatters'
+import StockDetailChart, { type ChartBundle } from '../components/Charts/StockDetailChart'
 
 interface TabPanelProps {
-    children?: React.ReactNode;
-    index: number;
-    value: number;
+  children?: React.ReactNode
+  index: number
+  value: number
 }
 
-function TabPanel(props: TabPanelProps) {
-    const { children, value, index, ...other } = props;
-    return (
-        <div role="tabpanel" hidden={value !== index} {...other}>
-            {value === index && <Box sx={{ py: 3 }}>{children}</Box>}
-        </div>
-    );
+interface PatternInfo {
+  type: string
+  strength: 'Strong' | 'Moderate' | 'Weak'
+  description: string
 }
+
+interface FundamentalInfo {
+  marketCap: number
+  pe: number
+  pb: number
+  dividendYield: number
+  roe: number
+  debtEquity: number
+  eps: number
+  description: string
+  sector: string
+  industry: string
+  salesGrowth: number
+  profitGrowth: number
+}
+
+interface StockDetail {
+  symbol: string
+  name: string
+  price: number
+  change: number
+  changePercent: number
+  volume: number
+  marketCap: string
+  exchange: string
+  bullish: boolean
+  nearATH: boolean
+  high52Week: number
+  index: string
+  sector: string
+  industry: string
+  dailyData: ChartBundle['candles']
+  weeklyData: ChartBundle['candles']
+  monthlyData: ChartBundle['candles']
+  timeframes: Record<'1D' | '1W' | '1M', ChartBundle>
+  rsi: number
+  macd: number
+  ema20: number
+  support: number
+  resistance: number
+  patterns: PatternInfo[]
+  fundamental: FundamentalInfo
+}
+
+interface StockDetailResponse {
+  success: boolean
+  stock: StockDetail
+  message?: string
+}
+
+const pageShellSx = {
+  minHeight: '100vh',
+  px: { xs: 2, md: 3.5 },
+  py: { xs: 2.5, md: 3.5 },
+  background:
+    'radial-gradient(circle at top left, rgba(125,211,252,0.16), transparent 24%), radial-gradient(circle at top right, rgba(34,197,94,0.12), transparent 26%), linear-gradient(180deg, #07111b 0%, #0b1623 100%)',
+}
+
+const panelSx = {
+  p: 2.5,
+  borderRadius: 4,
+  border: '1px solid rgba(148,163,184,0.14)',
+  background: 'linear-gradient(180deg, rgba(15,23,42,0.92), rgba(15,23,42,0.66))',
+}
+
+function TabPanel({ children, value, index, ...other }: TabPanelProps) {
+  return (
+    <div role="tabpanel" hidden={value !== index} {...other}>
+      {value === index ? <Box sx={{ pt: 3 }}>{children}</Box> : null}
+    </div>
+  )
+}
+
+const labelTone = (value: number) => (value >= 0 ? '#34d399' : '#f87171')
 
 const StockDetailPage = () => {
-    const navigate = useNavigate();
-    const { symbol } = useParams<{ symbol: string }>();
-    const { logout } = useAuth();
-    const [tabValue, setTabValue] = useState(0);
-    const [timeframe, setTimeframe] = useState<'1D' | '1W' | '1M'>('1W');
-    const [quantity, setQuantity] = useState(1);
-    const chartContainerRef = useRef<HTMLDivElement>(null);
-    const chartRef = useRef<IChartApi | null>(null);
-    const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
-    const queryClient = useQueryClient();
+  const navigate = useNavigate()
+  const { symbol } = useParams<{ symbol: string }>()
+  const { logout } = useAuth()
+  const queryClient = useQueryClient()
+  const [tabValue, setTabValue] = useState(0)
+  const [timeframe, setTimeframe] = useState<'1D' | '1W' | '1M'>('1D')
+  const [quantity, setQuantity] = useState(1)
 
-    const { data: stockData, isLoading, error } = useQuery({
-        queryKey: ['stockDetail', symbol],
-        queryFn: () => api.get(`/api/stock/${symbol}`).then(res => res.data),
-        enabled: !!symbol,
-    });
+  const stockQuery = useQuery<StockDetailResponse>({
+    queryKey: ['stock-detail', symbol],
+    queryFn: async () => {
+      const response = await api.get(`/api/stock/${symbol}`)
+      return response.data
+    },
+    enabled: Boolean(symbol),
+  })
 
-    const buyMutation = useMutation({
-        mutationFn: () => buyStock(symbol!, quantity, stockData?.stock?.price || 0),
-        onSuccess: () => {
-            alert('Buy order placed successfully!');
-            queryClient.invalidateQueries({ queryKey: ['portfolio'] });
-            queryClient.invalidateQueries({ queryKey: ['positions'] });
-        },
-        onError: (error) => {
-            alert(`Failed to place buy order: ${error instanceof Error ? error.message : 'Unknown error'}`);
-        },
-    });
+  const stock = stockQuery.data?.stock
 
-    const sellMutation = useMutation({
-        mutationFn: () => sellStock(symbol!, quantity, stockData?.stock?.price || 0),
-        onSuccess: () => {
-            alert('Sell order placed successfully!');
-            queryClient.invalidateQueries({ queryKey: ['portfolio'] });
-            queryClient.invalidateQueries({ queryKey: ['positions'] });
-        },
-        onError: (error) => {
-            alert(`Failed to place sell order: ${error instanceof Error ? error.message : 'Unknown error'}`);
-        },
-    });
+  const buyMutation = useMutation({
+    mutationFn: () => buyStock(symbol!, quantity, stock?.price || 0),
+    onSuccess: () => {
+      alert('Buy order placed successfully!')
+      queryClient.invalidateQueries({ queryKey: ['portfolio'] })
+      queryClient.invalidateQueries({ queryKey: ['positions'] })
+    },
+    onError: (error) => {
+      alert(`Failed to place buy order: ${error instanceof Error ? error.message : 'Unknown error'}`)
+    },
+  })
 
-    // Get chart data based on selected timeframe
-    const getChartData = () => {
-        if (!stockData?.stock) return [];
-        
-        switch (timeframe) {
-            case '1D':
-                return stockData.stock.dailyData || [];
-            case '1W':
-                return stockData.stock.weeklyData || [];
-            case '1M':
-                return stockData.stock.monthlyData || [];
-            default:
-                return stockData.stock.weeklyData || [];
-        }
-    };
+  const sellMutation = useMutation({
+    mutationFn: () => sellStock(symbol!, quantity, stock?.price || 0),
+    onSuccess: () => {
+      alert('Sell order placed successfully!')
+      queryClient.invalidateQueries({ queryKey: ['portfolio'] })
+      queryClient.invalidateQueries({ queryKey: ['positions'] })
+    },
+    onError: (error) => {
+      alert(`Failed to place sell order: ${error instanceof Error ? error.message : 'Unknown error'}`)
+    },
+  })
 
-    useEffect(() => {
-        const chartData = getChartData();
-        if (chartData.length === 0 || tabValue !== 0) return;
-
-        const container = chartContainerRef.current;
-        if (!container) return;
-
-        // Clean up existing chart
-        if (chartRef.current) {
-            chartRef.current.remove();
-            chartRef.current = null;
-        }
-
-        // Create new chart
-        const chart = createChart(container, {
-            layout: {
-                background: { color: '#141414' },
-                textColor: '#9ca3af',
-            },
-            grid: {
-                vertLines: { color: 'rgba(255,255,255,0.1)' },
-                horzLines: { color: 'rgba(255,255,255,0.1)' },
-            },
-            crosshair: {
-                mode: 1,
-            },
-            rightPriceScale: {
-                borderColor: 'rgba(255,255,255,0.1)',
-            },
-            timeScale: {
-                borderColor: 'rgba(255,255,255,0.1)',
-                timeVisible: true,
-                secondsVisible: false,
-            },
-        });
-
-        const candlestickSeries = chart.addSeries(CandlestickSeries, {
-            upColor: '#26a69a',
-            downColor: '#ef5350',
-            borderVisible: false,
-            wickUpColor: '#26a69a',
-            wickDownColor: '#ef5350',
-        });
-
-        // Convert data to the format expected by lightweight-charts
-        const formattedData = chartData.map((item: any) => ({
-            time: item.timestamp,
-            open: item.open,
-            high: item.high,
-            low: item.low,
-            close: item.close,
-        }));
-
-        candlestickSeries.setData(formattedData);
-
-        chart.timeScale().fitContent();
-
-        chartRef.current = chart;
-        seriesRef.current = candlestickSeries;
-
-        return () => {
-            if (chartRef.current) {
-                chartRef.current.remove();
-                chartRef.current = null;
-            }
-        };
-    }, [stockData, tabValue, timeframe]);
-
-    const handleTabChange = (_event: React.SyntheticEvent, newValue: number) => {
-        setTabValue(newValue);
-    };
-
-    if (isLoading) {
-        return (
-            <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '50vh' }}>
-                <CircularProgress />
-            </Box>
-        );
-    }
-
-    if (error) {
-        return (
-            <Box sx={{ p: 4 }}>
-                <Alert severity="error">
-                    Failed to load stock details. {error instanceof Error ? error.message : 'Unknown error'}
-                </Alert>
-                <Button variant="contained" onClick={() => navigate('/watchlist')} sx={{ mt: 2 }}>
-                    Back to Watchlist
-                </Button>
-            </Box>
-        );
-    }
-
-    if (!stockData) {
-        return (
-            <Box sx={{ p: 4 }}>
-                <Alert severity="warning">Stock not found</Alert>
-                <Button variant="contained" onClick={() => navigate('/watchlist')} sx={{ mt: 2 }}>
-                    Back to Watchlist
-                </Button>
-            </Box>
-        );
-    }
-
-    const stock = stockData.stock;
-
+  if (stockQuery.isLoading) {
     return (
-        <Box sx={{ minHeight: '100vh', bgcolor: '#0a0a0a', display: 'flex', flexDirection: 'column' }}>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', p: 2, bgcolor: '#141414', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-                <Button onClick={() => navigate('/allstocks')} startIcon={<ArrowBackIcon />}>
-                    Back to All Stocks
-                </Button>
-                <Button startIcon={<LogoutIcon />} onClick={logout}>
-                    Logout
-                </Button>
-            </Box>
-
-            {/* Header */}
-            <Box sx={{ p: 3, pb: 2 }}>
-                <Typography variant="h4" fontWeight={700} sx={{ mb: 1 }}>
-                    {stock.symbol}
-                </Typography>
-                <Typography variant="h6" color="text.secondary" sx={{ mb: 2 }}>
-                    {stock.name}
-                </Typography>
-                <Box sx={{ display: 'flex', gap: 3, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <Typography variant="h3" fontWeight={700}>
-                        ₹{stock.price.toFixed(2)}
-                    </Typography>
-                    <Box>
-                        <Typography 
-                            variant="h5" 
-                            fontWeight={600}
-                            color={stock.change >= 0 ? '#26a69a' : '#ef5350'}
-                        >
-                            {stock.change >= 0 ? '+' : ''}₹{stock.change.toFixed(2)}
-                        </Typography>
-                        <Typography 
-                            variant="body1" 
-                            color={stock.changePercent >= 0 ? '#26a69a' : '#ef5350'}
-                        >
-                            ({stock.changePercent >= 0 ? '+' : ''}{stock.changePercent.toFixed(2)}%)
-                        </Typography>
-                    </Box>
-                    <Chip label={stock.marketCap} size="small" sx={{ bgcolor: 'rgba(255,255,255,0.08)' }} />
-                    <Chip label={stock.index} size="small" sx={{ bgcolor: 'rgba(255,255,255,0.08)' }} />
-                </Box>
-            </Box>
-
-            {/* Tabs */}
-            <Box sx={{ px: 3, borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
-                <Tabs value={tabValue} onChange={handleTabChange}>
-                    <Tab label="Chart" />
-                    <Tab label="Technical Analysis" />
-                    <Tab label="Fundamental Analysis" />
-                </Tabs>
-            </Box>
-
-            {/* Chart Tab */}
-            <TabPanel value={tabValue} index={0}>
-                {/* Timeframe Selector */}
-                <Box sx={{ px: 3, py: 2, display: 'flex', gap: 1 }}>
-                    <Button
-                        variant={timeframe === '1D' ? 'contained' : 'outlined'}
-                        size="small"
-                        onClick={() => setTimeframe('1D')}
-                        sx={{ 
-                            color: timeframe === '1D' ? '#000' : '#fff',
-                            borderColor: 'rgba(255,255,255,0.3)',
-                            '&:hover': { borderColor: 'rgba(255,255,255,0.5)' }
-                        }}
-                    >
-                        1D
-                    </Button>
-                    <Button
-                        variant={timeframe === '1W' ? 'contained' : 'outlined'}
-                        size="small"
-                        onClick={() => setTimeframe('1W')}
-                        sx={{ 
-                            color: timeframe === '1W' ? '#000' : '#fff',
-                            borderColor: 'rgba(255,255,255,0.3)',
-                            '&:hover': { borderColor: 'rgba(255,255,255,0.5)' }
-                        }}
-                    >
-                        1W
-                    </Button>
-                    <Button
-                        variant={timeframe === '1M' ? 'contained' : 'outlined'}
-                        size="small"
-                        onClick={() => setTimeframe('1M')}
-                        sx={{ 
-                            color: timeframe === '1M' ? '#000' : '#fff',
-                            borderColor: 'rgba(255,255,255,0.3)',
-                            '&:hover': { borderColor: 'rgba(255,255,255,0.5)' }
-                        }}
-                    >
-                        1M
-                    </Button>
-                </Box>
-
-                {/* Chart Container */}
-                <Box sx={{ px: 3, pb: 3 }}>
-                    <Box
-                        ref={chartContainerRef}
-                        sx={{
-                            height: 400,
-                            bgcolor: '#141414',
-                            borderRadius: 1,
-                            border: '1px solid rgba(255,255,255,0.1)',
-                        }}
-                    />
-                </Box>
-            </TabPanel>
-
-            {/* Technical Analysis Tab */}
-            <TabPanel value={tabValue} index={1}>
-                <Box sx={{ p: 3, flex: 1 }}>
-                    <Box sx={{ display: 'flex', gap: 3, flexDirection: { xs: 'column', md: 'row' } }}>
-                        <Box sx={{ flex: 1 }}>
-                            <Paper sx={{ p: 3, bgcolor: '#141414', border: '1px solid rgba(255,255,255,0.08)', height: '100%' }}>
-                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
-                                    <ShowChartIcon sx={{ color: '#ff9800' }} />
-                                    <Typography variant="h6" fontWeight={600}>
-                                        Technical Indicators
-                                    </Typography>
-                                </Box>
-                                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                                    {[
-                                        { label: 'RSI (14)', value: stock.rsi || 65, signal: 'Neutral' },
-                                        { label: 'MACD', value: stock.macd || 12.5, signal: 'Bullish' },
-                                        { label: 'EMA (20)', value: stock.ema20 || 2450, signal: 'Above' },
-                                        { label: 'Support', value: stock.support || 2350, signal: '' },
-                                        { label: 'Resistance', value: stock.resistance || 2550, signal: '' },
-                                    ].map((indicator) => (
-                                        <Box key={indicator.label} sx={{ display: 'flex', justifyContent: 'space-between', py: 1, borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                                            <Typography variant="body2" color="text.secondary">
-                                                {indicator.label}
-                                            </Typography>
-                                            <Box sx={{ display: 'flex', gap: 2 }}>
-                                                <Typography variant="body2" fontWeight={600}>
-                                                    {typeof indicator.value === 'number' ? indicator.value.toFixed(2) : indicator.value}
-                                                </Typography>
-                                                {indicator.signal && (
-                                                    <Chip 
-                                                        label={indicator.signal} 
-                                                        size="small" 
-                                                        sx={{ 
-                                                            bgcolor: indicator.signal === 'Bullish' || indicator.signal === 'Above' 
-                                                                ? 'rgba(38,166,154,0.15)' 
-                                                                : indicator.signal === 'Bearish' || indicator.signal === 'Below'
-                                                                    ? 'rgba(239,83,80,0.15)'
-                                                                    : 'rgba(255,152,0,0.15)',
-                                                            color: indicator.signal === 'Bullish' || indicator.signal === 'Above' 
-                                                                ? '#26a69a' 
-                                                                : indicator.signal === 'Bearish' || indicator.signal === 'Below'
-                                                                    ? '#ef5350'
-                                                                    : '#ff9800',
-                                                            fontSize: '0.7rem',
-                                                            height: 20,
-                                                        }}
-                                                    />
-                                                )}
-                                            </Box>
-                                        </Box>
-                                    ))}
-                                </Box>
-                            </Paper>
-                        </Box>
-                        <Box sx={{ flex: 1 }}>
-                            <Paper sx={{ p: 3, bgcolor: '#141414', border: '1px solid rgba(255,255,255,0.08)', height: '100%' }}>
-                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
-                                    <TrendingUpIcon sx={{ color: '#26a69a' }} />
-                                    <Typography variant="h6" fontWeight={600}>
-                                        Pattern Detection
-                                    </Typography>
-                                </Box>
-                                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                                    {stock.patterns?.map((pattern: any) => (
-                                        <Box 
-                                            key={pattern.type}
-                                            sx={{ 
-                                                p: 2, 
-                                                bgcolor: 'rgba(255,255,255,0.04)',
-                                                borderRadius: 1,
-                                                border: '1px solid rgba(255,255,255,0.06)',
-                                            }}
-                                        >
-                                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-                                                <Typography variant="body1" fontWeight={600}>
-                                                    {pattern.type}
-                                                </Typography>
-                                                <Chip 
-                                                    label={pattern.strength}
-                                                    size="small"
-                                                    sx={{ 
-                                                        bgcolor: pattern.strength === 'Strong' 
-                                                            ? 'rgba(38,166,154,0.15)' 
-                                                            : pattern.strength === 'Moderate'
-                                                                ? 'rgba(255,152,0,0.15)'
-                                                                : 'rgba(239,83,80,0.15)',
-                                                        color: pattern.strength === 'Strong' 
-                                                            ? '#26a69a' 
-                                                            : pattern.strength === 'Moderate'
-                                                                ? '#ff9800'
-                                                                : '#ef5350',
-                                                    }}
-                                                />
-                                            </Box>
-                                            <Typography variant="caption" color="text.secondary">
-                                                {pattern.description}
-                                            </Typography>
-                                        </Box>
-                                    )) || (
-                                        <Typography variant="body2" color="text.secondary">
-                                            No patterns detected
-                                        </Typography>
-                                    )}
-                                </Box>
-                            </Paper>
-                        </Box>
-                    </Box>
-                </Box>
-            </TabPanel>
-
-            {/* Fundamental Analysis Tab */}
-            <TabPanel value={tabValue} index={2}>
-                <Box sx={{ p: 3, flex: 1 }}>
-                    <Box sx={{ display: 'flex', gap: 3, flexDirection: { xs: 'column', md: 'row' } }}>
-                        <Box sx={{ flex: 1 }}>
-                            <Paper sx={{ p: 3, bgcolor: '#141414', border: '1px solid rgba(255,255,255,0.08)' }}>
-                                <Typography variant="h6" fontWeight={600} sx={{ mb: 2 }}>
-                                    Key Metrics
-                                </Typography>
-                                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                                    {[
-                                        { label: 'Market Cap', value: `₹${(stock.fundamental?.marketCap / 100000).toFixed(2)} Cr` },
-                                        { label: 'P/E Ratio', value: stock.fundamental?.pe || 24.5 },
-                                        { label: 'P/B Ratio', value: stock.fundamental?.pb || 3.2 },
-                                        { label: 'Dividend Yield', value: `${stock.fundamental?.dividendYield || 1.2}%` },
-                                        { label: 'ROE', value: `${stock.fundamental?.roe || 18.5}%` },
-                                        { label: 'Debt/Equity', value: stock.fundamental?.debtEquity || 0.3 },
-                                        { label: 'EPS (TTM)', value: `₹${stock.fundamental?.eps || 95.5}` },
-                                    ].map((metric) => (
-                                        <Box key={metric.label} sx={{ display: 'flex', justifyContent: 'space-between', py: 1, borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-                                            <Typography variant="body2" color="text.secondary">
-                                                {metric.label}
-                                            </Typography>
-                                            <Typography variant="body2" fontWeight={600}>
-                                                {metric.value}
-                                            </Typography>
-                                        </Box>
-                                    ))}
-                                </Box>
-                            </Paper>
-                        </Box>
-                        <Box sx={{ flex: 1 }}>
-                            <Paper sx={{ p: 3, bgcolor: '#141414', border: '1px solid rgba(255,255,255,0.08)' }}>
-                                <Typography variant="h6" fontWeight={600} sx={{ mb: 2 }}>
-                                    Company Overview
-                                </Typography>
-                                <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6 }}>
-                                    {stock.fundamental?.description || stock.name + ' is a leading company in its sector with strong market presence and consistent performance. The company has shown steady growth over the years and maintains a healthy financial position.'}
-                                </Typography>
-                                <Divider sx={{ my: 2, borderColor: 'rgba(255,255,255,0.1)' }} />
-                                <Typography variant="h6" fontWeight={600} sx={{ mb: 2 }}>
-                                    Sector & Industry
-                                </Typography>
-                                <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
-                                    <Chip label={stock.fundamental?.sector || 'Technology'} sx={{ bgcolor: 'rgba(255,255,255,0.08)' }} />
-                                    <Chip label={stock.fundamental?.industry || 'Software'} sx={{ bgcolor: 'rgba(255,255,255,0.08)' }} />
-                                </Box>
-                            </Paper>
-                        </Box>
-                    </Box>
-                </Box>
-            </TabPanel>
-
-            {/* Buy/Sell Button Section */}
-            <Box sx={{ p: 3, bgcolor: '#141414', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
-                    <Box>
-                        <Typography variant="h6" fontWeight={600}>
-                            Trade {stock.symbol}
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary">
-                            Current price: ₹{stock.price.toFixed(2)}
-                        </Typography>
-                    </Box>
-                    <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
-                        <Typography variant="body2" color="text.secondary">
-                            Quantity:
-                        </Typography>
-                        <TextField
-                            type="number"
-                            value={quantity}
-                            onChange={(e) => setQuantity(Math.max(1, parseInt(e.target.value) || 1))}
-                            inputProps={{ min: 1, style: { width: '80px', padding: '8px' } }}
-                            sx={{
-                                '& .MuiOutlinedInput-root': {
-                                    '& fieldset': { borderColor: 'rgba(255,255,255,0.2)' },
-                                    '&:hover fieldset': { borderColor: 'rgba(255,255,255,0.3)' },
-                                },
-                                '& .MuiOutlinedInput-input': {
-                                    color: '#fff',
-                                    backgroundColor: '#0a0a0a',
-                                },
-                            }}
-                        />
-                        <Button 
-                            variant="contained" 
-                            startIcon={<ShoppingCartIcon />}
-                            onClick={() => buyMutation.mutate()}
-                            disabled={buyMutation.isPending}
-                            sx={{ 
-                                bgcolor: '#26a69a',
-                                '&:hover': { bgcolor: '#229a8a' },
-                                '&:disabled': { bgcolor: 'rgba(38,166,154,0.5)' }
-                            }}
-                        >
-                            {buyMutation.isPending ? 'Buying...' : 'Buy'}
-                        </Button>
-                        <Button 
-                            variant="contained" 
-                            onClick={() => sellMutation.mutate()}
-                            disabled={sellMutation.isPending}
-                            sx={{ 
-                                bgcolor: '#ef5350',
-                                '&:hover': { bgcolor: '#d32f2f' },
-                                '&:disabled': { bgcolor: 'rgba(239,83,80,0.5)' }
-                            }}
-                        >
-                            {sellMutation.isPending ? 'Selling...' : 'Sell'}
-                        </Button>
-                    </Box>
-                </Box>
-            </Box>
+      <Box sx={pageShellSx}>
+        <Box sx={{ minHeight: '60vh', display: 'grid', placeItems: 'center' }}>
+          <CircularProgress />
         </Box>
-    );
-};
+      </Box>
+    )
+  }
 
-export default StockDetailPage;
+  if (stockQuery.error || !stockQuery.data?.success || !stock) {
+    return (
+      <Box sx={pageShellSx}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 3 }}>
+          <Button variant="outlined" startIcon={<ArrowBackIcon />} onClick={() => navigate('/allstocks')}>
+            Back to All Stocks
+          </Button>
+          <Button variant="outlined" startIcon={<LogoutIcon />} onClick={logout}>
+            Logout
+          </Button>
+        </Box>
+        <Alert severity="error">
+          {stockQuery.data?.message || `Failed to load stock details${stockQuery.error instanceof Error ? `: ${stockQuery.error.message}` : '.'}`}
+        </Alert>
+      </Box>
+    )
+  }
+
+  const bundle = stock.timeframes[timeframe]
+  const latestCandle = bundle.candles[bundle.candles.length - 1]
+  const previousCandle = bundle.candles[bundle.candles.length - 2] ?? latestCandle
+  const openCloseSpread = latestCandle ? latestCandle.close - latestCandle.open : 0
+  const progressToHigh = stock.high52Week > 0 ? (stock.price / stock.high52Week) * 100 : 0
+
+  return (
+    <Box sx={pageShellSx}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 3 }}>
+        <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap' }}>
+          <Button
+            variant="outlined"
+            startIcon={<ArrowBackIcon />}
+            onClick={() => navigate('/allstocks')}
+            sx={{ color: '#7dd3fc', borderColor: 'rgba(125,211,252,0.4)' }}
+          >
+            Back to All Stocks
+          </Button>
+        </Box>
+        <Button
+          variant="outlined"
+          startIcon={<LogoutIcon />}
+          onClick={logout}
+          sx={{ color: '#fda4af', borderColor: 'rgba(251,113,133,0.36)' }}
+        >
+          Logout
+        </Button>
+      </Box>
+
+      <Paper sx={{ ...panelSx, mb: 3, overflow: 'hidden' }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '1.6fr 1fr' }, gap: 3 }}>
+          <Box>
+            <Typography variant="overline" sx={{ color: '#7dd3fc', letterSpacing: '0.18em', fontWeight: 700 }}>
+              INDIAN EQUITY WORKSTATION
+            </Typography>
+            <Typography variant="h3" fontWeight={900} sx={{ lineHeight: 1, letterSpacing: '-0.04em', mb: 0.8 }}>
+              {stock.symbol}
+            </Typography>
+            <Typography variant="h6" color="text.secondary" sx={{ mb: 2.2 }}>
+              {stock.name}
+            </Typography>
+            <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 2, flexWrap: 'wrap', mb: 2 }}>
+              <Typography variant="h2" fontWeight={900} sx={{ letterSpacing: '-0.05em' }}>
+                ₹{safeToLocaleString(stock.price, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </Typography>
+              <Box sx={{ pb: 0.6 }}>
+                <Typography variant="h6" fontWeight={800} color={labelTone(stock.change)}>
+                  {stock.change >= 0 ? '+' : ''}₹{safeToFixed(stock.change)}
+                </Typography>
+                <Typography variant="body1" color={labelTone(stock.changePercent)}>
+                  {stock.changePercent >= 0 ? '+' : ''}
+                  {safeToFixed(stock.changePercent)}%
+                </Typography>
+              </Box>
+            </Box>
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+              <Chip label={stock.index} sx={{ bgcolor: 'rgba(125,211,252,0.14)', color: '#bae6fd' }} />
+              <Chip label={stock.marketCap.replace('_', ' ')} sx={{ bgcolor: 'rgba(148,163,184,0.16)', color: '#cbd5e1' }} />
+              <Chip label={stock.sector} sx={{ bgcolor: 'rgba(34,197,94,0.14)', color: '#bbf7d0' }} />
+              {stock.nearATH ? <Chip label="Near 52W High" sx={{ bgcolor: 'rgba(250,204,21,0.16)', color: '#fde68a' }} /> : null}
+            </Box>
+          </Box>
+
+          <Box
+            sx={{
+              p: 2.2,
+              borderRadius: 3,
+              border: '1px solid rgba(148,163,184,0.12)',
+              background: 'rgba(15,23,42,0.5)',
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: 1.5,
+            }}
+          >
+            {[
+              { label: '52W high', value: `₹${safeToFixed(stock.high52Week)}` },
+              { label: 'Distance to high', value: `${safeToFixed(100 - progressToHigh)}%` },
+              { label: 'Volume', value: safeToLocaleString(stock.volume) },
+              { label: 'Industry', value: stock.industry },
+            ].map((item) => (
+              <Box key={item.label}>
+                <Typography variant="caption" color="text.secondary">
+                  {item.label}
+                </Typography>
+                <Typography variant="body1" fontWeight={700} sx={{ mt: 0.35 }}>
+                  {item.value}
+                </Typography>
+              </Box>
+            ))}
+          </Box>
+        </Box>
+      </Paper>
+
+      <Paper sx={{ ...panelSx, mb: 3, p: 0 }}>
+        <Tabs
+          value={tabValue}
+          onChange={(_event, value) => setTabValue(value)}
+          variant="scrollable"
+          sx={{
+            px: 2,
+            borderBottom: '1px solid rgba(148,163,184,0.1)',
+            '& .MuiTab-root': {
+              minHeight: 58,
+              fontWeight: 700,
+            },
+          }}
+        >
+          <Tab label="Chart Desk" />
+          <Tab label="Technical Read" />
+          <Tab label="Business Lens" />
+        </Tabs>
+
+        <Box sx={{ px: { xs: 2, md: 3 }, pb: 3 }}>
+          <TabPanel value={tabValue} index={0}>
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 2 }}>
+              {(['1D', '1W', '1M'] as const).map((option) => (
+                <Button
+                  key={option}
+                  variant={timeframe === option ? 'contained' : 'outlined'}
+                  onClick={() => setTimeframe(option)}
+                  sx={{
+                    minWidth: 72,
+                    color: timeframe === option ? '#07111b' : '#cbd5e1',
+                    bgcolor: timeframe === option ? '#7dd3fc' : 'transparent',
+                    borderColor: 'rgba(125,211,252,0.24)',
+                    '&:hover': {
+                      borderColor: 'rgba(125,211,252,0.42)',
+                      bgcolor: timeframe === option ? '#7dd3fc' : 'rgba(125,211,252,0.08)',
+                    },
+                  }}
+                >
+                  {option}
+                </Button>
+              ))}
+            </Box>
+
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '1.55fr 1fr' }, gap: 3 }}>
+              <StockDetailChart symbol={stock.symbol} timeframeLabel={timeframe} bundle={bundle} />
+
+              <Paper sx={panelSx}>
+                <Typography variant="h6" fontWeight={800} sx={{ mb: 1.5 }}>
+                  Tape Summary
+                </Typography>
+                <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
+                  {[
+                    { label: 'Open', value: `₹${safeToFixed(latestCandle?.open)}` },
+                    { label: 'High', value: `₹${safeToFixed(latestCandle?.high)}` },
+                    { label: 'Low', value: `₹${safeToFixed(latestCandle?.low)}` },
+                    { label: 'Prev close', value: `₹${safeToFixed(previousCandle?.close)}` },
+                    { label: 'Body move', value: `${openCloseSpread >= 0 ? '+' : ''}₹${safeToFixed(openCloseSpread)}` },
+                    { label: 'EMA20 gap', value: `${stock.price >= stock.ema20 ? '+' : ''}${safeToFixed(stock.price - stock.ema20)}` },
+                  ].map((metric) => (
+                    <Box
+                      key={metric.label}
+                      sx={{
+                        p: 1.6,
+                        borderRadius: 3,
+                        border: '1px solid rgba(148,163,184,0.12)',
+                        background: 'rgba(15,23,42,0.46)',
+                      }}
+                    >
+                      <Typography variant="caption" color="text.secondary">
+                        {metric.label}
+                      </Typography>
+                      <Typography variant="body1" fontWeight={700} sx={{ mt: 0.4 }}>
+                        {metric.value}
+                      </Typography>
+                    </Box>
+                  ))}
+                </Box>
+              </Paper>
+            </Box>
+          </TabPanel>
+
+          <TabPanel value={tabValue} index={1}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '1.15fr 1fr' }, gap: 3 }}>
+              <Paper sx={panelSx}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
+                  <ShowChartIcon sx={{ color: '#fbbf24' }} />
+                  <Typography variant="h6" fontWeight={800}>
+                    Technical Scoreboard
+                  </Typography>
+                </Box>
+                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5 }}>
+                  {[
+                    { label: 'RSI (14)', value: safeToFixed(stock.rsi), note: stock.rsi >= 60 ? 'Momentum constructive' : stock.rsi <= 40 ? 'Weak tape' : 'Balanced' },
+                    { label: 'MACD', value: safeToFixed(stock.macd), note: stock.macd >= 0 ? 'Above zero line' : 'Below zero line' },
+                    { label: 'EMA20', value: `₹${safeToFixed(stock.ema20)}`, note: stock.price >= stock.ema20 ? 'Price above EMA20' : 'Price below EMA20' },
+                    { label: 'Support', value: `₹${safeToFixed(stock.support)}`, note: 'Recent defensive zone' },
+                    { label: 'Resistance', value: `₹${safeToFixed(stock.resistance)}`, note: 'Recent supply zone' },
+                    { label: '52W posture', value: stock.nearATH ? 'Leadership' : 'Developing', note: stock.nearATH ? 'Holding near the yearly high' : 'Needs more expansion to regain leadership' },
+                  ].map((indicator) => (
+                    <Box
+                      key={indicator.label}
+                      sx={{
+                        p: 1.8,
+                        borderRadius: 3,
+                        border: '1px solid rgba(148,163,184,0.12)',
+                        background: 'rgba(15,23,42,0.46)',
+                      }}
+                    >
+                      <Typography variant="caption" color="text.secondary">
+                        {indicator.label}
+                      </Typography>
+                      <Typography variant="h6" fontWeight={800} sx={{ mt: 0.35, mb: 0.5 }}>
+                        {indicator.value}
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {indicator.note}
+                      </Typography>
+                    </Box>
+                  ))}
+                </Box>
+              </Paper>
+
+              <Paper sx={panelSx}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
+                  <TrendingUpIcon sx={{ color: '#34d399' }} />
+                  <Typography variant="h6" fontWeight={800}>
+                    Pattern Context
+                  </Typography>
+                </Box>
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+                  {stock.patterns.map((pattern) => (
+                    <Box
+                      key={pattern.type}
+                      sx={{
+                        p: 1.8,
+                        borderRadius: 3,
+                        border: '1px solid rgba(148,163,184,0.12)',
+                        background: 'rgba(15,23,42,0.46)',
+                      }}
+                    >
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap', mb: 0.8 }}>
+                        <Typography variant="subtitle1" fontWeight={800}>
+                          {pattern.type}
+                        </Typography>
+                        <Chip
+                          label={pattern.strength}
+                          size="small"
+                          sx={{
+                            bgcolor:
+                              pattern.strength === 'Strong'
+                                ? 'rgba(34,197,94,0.16)'
+                                : pattern.strength === 'Moderate'
+                                  ? 'rgba(251,191,36,0.16)'
+                                  : 'rgba(248,113,113,0.16)',
+                            color:
+                              pattern.strength === 'Strong'
+                                ? '#86efac'
+                                : pattern.strength === 'Moderate'
+                                  ? '#fde68a'
+                                  : '#fca5a5',
+                          }}
+                        />
+                      </Box>
+                      <Typography variant="body2" color="text.secondary">
+                        {pattern.description}
+                      </Typography>
+                    </Box>
+                  ))}
+                </Box>
+              </Paper>
+            </Box>
+          </TabPanel>
+
+          <TabPanel value={tabValue} index={2}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '1fr 1.1fr' }, gap: 3 }}>
+              <Paper sx={panelSx}>
+                <Typography variant="h6" fontWeight={800} sx={{ mb: 1.5 }}>
+                  Key Business Metrics
+                </Typography>
+                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.2 }}>
+                  {[
+                    { label: 'Market cap', value: `₹${safeToLocaleString(stock.fundamental.marketCap / 10000000)} Cr` },
+                    { label: 'P/E', value: safeToFixed(stock.fundamental.pe) },
+                    { label: 'P/B', value: safeToFixed(stock.fundamental.pb) },
+                    { label: 'Dividend yield', value: `${safeToFixed(stock.fundamental.dividendYield)}%` },
+                    { label: 'ROE', value: `${safeToFixed(stock.fundamental.roe)}%` },
+                    { label: 'Debt / Equity', value: safeToFixed(stock.fundamental.debtEquity) },
+                    { label: 'EPS', value: `₹${safeToFixed(stock.fundamental.eps)}` },
+                    { label: 'Sales growth', value: `${safeToFixed(stock.fundamental.salesGrowth)}%` },
+                    { label: 'Profit growth', value: `${safeToFixed(stock.fundamental.profitGrowth)}%` },
+                    { label: 'Sector', value: stock.fundamental.sector },
+                    { label: 'Industry', value: stock.fundamental.industry },
+                    { label: 'Exchange', value: stock.exchange },
+                  ].map((metric) => (
+                    <Box
+                      key={metric.label}
+                      sx={{
+                        py: 1.1,
+                        borderBottom: '1px solid rgba(148,163,184,0.08)',
+                      }}
+                    >
+                      <Typography variant="caption" color="text.secondary">
+                        {metric.label}
+                      </Typography>
+                      <Typography variant="body1" fontWeight={700}>
+                        {metric.value}
+                      </Typography>
+                    </Box>
+                  ))}
+                </Box>
+              </Paper>
+
+              <Paper sx={panelSx}>
+                <Typography variant="h6" fontWeight={800} sx={{ mb: 1.2 }}>
+                  Company Overview
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.75 }}>
+                  {stock.fundamental.description}
+                </Typography>
+                <Divider sx={{ my: 2, borderColor: 'rgba(148,163,184,0.1)' }} />
+                <Typography variant="subtitle1" fontWeight={800} sx={{ mb: 1 }}>
+                  What this means for you
+                </Typography>
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                  {[
+                    `The current chart structure is ${stock.price >= stock.ema20 ? 'above' : 'below'} its EMA20, so short-term trend quality is ${stock.price >= stock.ema20 ? 'supportive' : 'under pressure'}.`,
+                    stock.fundamental.roe >= 18
+                      ? 'ROE is healthy enough to support a quality bias if earnings momentum stays intact.'
+                      : 'ROE is not elite yet, so entries should lean more on price confirmation than pure fundamental conviction.',
+                    stock.nearATH
+                      ? 'Relative strength is notable because leaders usually spend time near highs before stronger breakouts.'
+                      : 'The stock still has room to prove leadership, which makes risk control more important on fresh entries.',
+                  ].map((line) => (
+                    <Typography key={line} variant="body2" color="text.secondary">
+                      {line}
+                    </Typography>
+                  ))}
+                </Box>
+              </Paper>
+            </Box>
+          </TabPanel>
+        </Box>
+      </Paper>
+
+      <Paper sx={panelSx}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, alignItems: 'center', flexWrap: 'wrap', mb: 1.5 }}>
+          <Box>
+            <Typography variant="h6" fontWeight={800}>
+              Trade {stock.symbol}
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              Order value will use the current displayed price.
+            </Typography>
+          </Box>
+          <Box sx={{ display: 'flex', gap: 1.25, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Typography variant="body2" color="text.secondary">
+              Quantity
+            </Typography>
+            <TextField
+              type="number"
+              value={quantity}
+              onChange={(event) => setQuantity(Math.max(1, Number.parseInt(event.target.value || '1', 10) || 1))}
+              inputProps={{ min: 1, style: { width: 84 } }}
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  bgcolor: 'rgba(15,23,42,0.52)',
+                  '& fieldset': { borderColor: 'rgba(148,163,184,0.16)' },
+                  '&:hover fieldset': { borderColor: 'rgba(125,211,252,0.28)' },
+                },
+              }}
+            />
+            <Button
+              variant="contained"
+              startIcon={<ShoppingCartIcon />}
+              onClick={() => buyMutation.mutate()}
+              disabled={buyMutation.isPending}
+              sx={{
+                bgcolor: '#22c55e',
+                color: '#07111b',
+                '&:hover': { bgcolor: '#4ade80' },
+              }}
+            >
+              {buyMutation.isPending ? 'Buying...' : 'Buy'}
+            </Button>
+            <Button
+              variant="contained"
+              onClick={() => sellMutation.mutate()}
+              disabled={sellMutation.isPending}
+              sx={{
+                bgcolor: '#ef4444',
+                '&:hover': { bgcolor: '#f87171' },
+              }}
+            >
+              {sellMutation.isPending ? 'Selling...' : 'Sell'}
+            </Button>
+          </Box>
+        </Box>
+      </Paper>
+    </Box>
+  )
+}
+
+export default StockDetailPage

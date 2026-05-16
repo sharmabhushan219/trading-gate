@@ -101,7 +101,7 @@ const MarketScoutPage = () => {
             Logout
           </Button>
         </Box>
-        <Alert severity="error">The Market Scout Agent could not be loaded.</Alert>
+        <Alert severity="error">{scoutQuery.data?.message || 'The Market Scout Agent could not be loaded.'}</Alert>
       </Box>
     )
   }

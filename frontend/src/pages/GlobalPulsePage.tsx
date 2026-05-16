@@ -73,7 +73,7 @@ const GlobalPulsePage = () => {
             Logout
           </Button>
         </Box>
-        <Alert severity="error">The global pulse dashboard could not be loaded.</Alert>
+        <Alert severity="error">{macroQuery.data?.message || 'The global pulse dashboard could not be loaded.'}</Alert>
       </Box>
     )
   }

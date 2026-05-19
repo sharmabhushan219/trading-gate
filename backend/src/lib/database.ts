@@ -64,7 +64,19 @@ async function ensureDatabaseExists() {
 export async function connectDatabase() {
   await ensureDatabaseExists();
   await sequelize.authenticate();
-  await sequelize.sync({ alter: true });
+  
+  try {
+    // Use alter: false for production to avoid UNIQUE constraint issues
+    // This prevents automatic schema modifications that can fail with UNIQUE constraints
+    await sequelize.sync({ alter: false });
+  } catch (error: any) {
+    // If tables don't exist, create them without forcing existing data
+    if (error?.message?.includes?.('ER_NO_SUCH_TABLE')) {
+      await sequelize.sync({ force: false, alter: false });
+    } else {
+      throw error;
+    }
+  }
 }
 
 export default sequelize;

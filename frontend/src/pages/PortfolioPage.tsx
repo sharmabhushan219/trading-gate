@@ -25,6 +25,8 @@ import ArrowOutwardIcon from '@mui/icons-material/ArrowOutward'
 import NorthEastIcon from '@mui/icons-material/NorthEast'
 import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
+import PsychologyIcon from '@mui/icons-material/Psychology'
+import ShieldIcon from '@mui/icons-material/Shield'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import PerformanceAreaChart from '../components/Charts/PerformanceAreaChart'
@@ -36,6 +38,7 @@ import {
   fetchPortfolioAnalytics,
   fetchPositions,
   sellStock,
+  api,
   type AthAlert,
   type AutomationRun,
   type MarketNewsItem,
@@ -426,6 +429,43 @@ const PortfolioPage = () => {
     refetchInterval: 60000,
   })
 
+  // AI Risk Assessment Query
+  const riskAssessmentQuery = useQuery({
+    queryKey: ['ai-risk-assessment'],
+    queryFn: async () => {
+      try {
+        const holdings = portfolioQuery.data?.holdings || []
+        if (holdings.length === 0) return null
+
+        // Create mock market data for risk assessment (in production, fetch from API)
+        const marketData = new Map()
+        holdings.forEach((holding: Holding) => {
+          marketData.set(holding.symbol, {
+            symbol: holding.symbol,
+            price: holding.currentPrice,
+            volatility: 0.02, // Mock volatility
+            beta: 1.0, // Mock beta
+            volume: 1000000, // Mock volume
+            sector: holding.sector || 'Unknown'
+          })
+        })
+
+        const response = await api.post('/api/ai/risk/portfolio', {
+          holdings,
+          marketData: Object.fromEntries(marketData),
+          userRiskTolerance: 'moderate'
+        })
+        return response.data
+      } catch (error) {
+        console.error('AI risk assessment error:', error)
+        return { success: false, riskAssessment: null }
+      }
+    },
+    enabled: Boolean(portfolioQuery.data?.holdings && portfolioQuery.data.holdings.length > 0),
+    refetchInterval: 300000, // 5 minutes
+    retry: false,
+  })
+
   const sellMutation = useMutation({
     mutationFn: () => sellStock(selectedHolding!.symbol, sellQuantity, selectedHolding!.currentPrice),
     onSuccess: () => {
@@ -465,7 +505,16 @@ const PortfolioPage = () => {
   if (portfolioQuery.error || positionsQuery.error || analyticsQuery.error) {
     return (
       <Box sx={shellSx}>
-        <Alert severity="error">
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', mb: 3 }}>
+          <Button variant="outlined" startIcon={<LogoutIcon />} onClick={logout} sx={{ color: '#fda4af', borderColor: 'rgba(251,113,133,0.36)' }}>
+            Logout
+          </Button>
+        </Box>
+        <Alert severity="error" action={
+          <Button color="inherit" onClick={() => window.location.reload()}>
+            Retry
+          </Button>
+        }>
           Failed to load the portfolio dashboard. Please try refreshing once the broker connection is stable.
         </Alert>
       </Box>
@@ -589,6 +638,65 @@ const PortfolioPage = () => {
         <MetricCard label="Win Rate" value={`${safeToFixed(summary?.winRate ?? 0)}%`} tone="#fde68a" caption={`${summary?.tradeCount ?? 0} journaled exits`} />
         <MetricCard label="Expectancy" value={formatCurrency(summary?.expectancy ?? 0)} tone="#7dd3fc" />
       </Box>
+
+      {/* AI Risk Assessment Section */}
+      {riskAssessmentQuery.data?.success && riskAssessmentQuery.data.riskAssessment && (
+        <Paper sx={{ ...sectionPaperSx, mb: 3 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+            <ShieldIcon sx={{ color: '#7dd3fc' }} />
+            <Typography variant="h6" fontWeight={800}>
+              AI Risk Assessment
+            </Typography>
+          </Box>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '1fr 1fr' }, gap: 3 }}>
+            {/* Overall Risk Metrics */}
+            <Box>
+              <Box sx={{ display: 'flex', gap: 2, mb: 2 }}>
+                <Box sx={{ flex: 1, p: 2, borderRadius: 2, background: 'rgba(15,23,42,0.5)', border: '1px solid rgba(148,163,184,0.12)' }}>
+                  <Typography variant="caption" color="text.secondary">Overall Risk</Typography>
+                  <Typography variant="h5" fontWeight={800} sx={{ mt: 0.5, color: riskAssessmentQuery.data.riskAssessment.overallRisk === 'low' ? '#34d399' : riskAssessmentQuery.data.riskAssessment.overallRisk === 'medium' ? '#fde68a' : riskAssessmentQuery.data.riskAssessment.overallRisk === 'high' ? '#f87171' : '#ef4444' }}>
+                    {riskAssessmentQuery.data.riskAssessment.overallRisk?.toUpperCase() || 'N/A'}
+                  </Typography>
+                </Box>
+                <Box sx={{ flex: 1, p: 2, borderRadius: 2, background: 'rgba(15,23,42,0.5)', border: '1px solid rgba(148,163,184,0.12)' }}>
+                  <Typography variant="caption" color="text.secondary">Risk Score</Typography>
+                  <Typography variant="h5" fontWeight={800} sx={{ mt: 0.5 }}>
+                    {safeToFixed(riskAssessmentQuery.data.riskAssessment.riskScore || 0)}
+                  </Typography>
+                </Box>
+              </Box>
+              <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
+                {[
+                  { label: 'Diversification', value: `${safeToFixed(riskAssessmentQuery.data.riskAssessment.portfolioMetrics?.diversificationScore || 0)}%` },
+                  { label: 'Concentration Risk', value: `${safeToFixed(riskAssessmentQuery.data.riskAssessment.portfolioMetrics?.concentrationRisk || 0)}%` },
+                  { label: 'Volatility Risk', value: `${safeToFixed(riskAssessmentQuery.data.riskAssessment.portfolioMetrics?.volatilityRisk || 0)}%` },
+                  { label: 'Liquidity Risk', value: `${safeToFixed(riskAssessmentQuery.data.riskAssessment.portfolioMetrics?.liquidityRisk || 0)}%` },
+                ].map((metric) => (
+                  <Box key={metric.label} sx={{ p: 1.5, borderRadius: 2, background: 'rgba(15,23,42,0.5)', border: '1px solid rgba(148,163,184,0.12)' }}>
+                    <Typography variant="caption" color="text.secondary">{metric.label}</Typography>
+                    <Typography variant="body1" fontWeight={700} sx={{ mt: 0.3 }}>{metric.value}</Typography>
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+
+            {/* Recommendations */}
+            <Box>
+              <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1.5 }}>AI Recommendations</Typography>
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                {(riskAssessmentQuery.data.riskAssessment.recommendations || []).slice(0, 4).map((rec: string, idx: number) => (
+                  <Box key={idx} sx={{ p: 1.5, borderRadius: 2, background: 'rgba(125,211,252,0.08)', border: '1px solid rgba(125,211,252,0.2)' }}>
+                    <Typography variant="body2" sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+                      <PsychologyIcon sx={{ fontSize: 16, mt: 0.3, color: '#7dd3fc' }} />
+                      {rec}
+                    </Typography>
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+          </Box>
+        </Paper>
+      )}
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '1.6fr 1fr' }, gap: 3, mb: 3 }}>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1fr 1fr' }, gap: 2 }}>

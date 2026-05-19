@@ -99,16 +99,29 @@ const sanitizeDate = (dateString: string | null | undefined): Date => {
   if (!dateString) {
     return new Date();
   }
-  
+
   // Try to parse the date string
-  const parsed = new Date(dateString);
-  
-  // If invalid date, return current date
+  let parsed = new Date(dateString);
+
+  // If invalid date, try alternative parsing for format like "15 May, 2026 +0530"
+  if (isNaN(parsed.getTime())) {
+    try {
+      // Remove the timezone part and try parsing
+      const dateWithoutTimezone = dateString.replace(/\s*[+-]\d{4}$/, '').trim();
+      parsed = new Date(dateWithoutTimezone);
+    } catch (e) {
+      // If still invalid, return current date
+      console.warn(`⚠️ Invalid date string: "${dateString}", using current timestamp`);
+      return new Date();
+    }
+  }
+
+  // If still invalid after trying alternative parsing, return current date
   if (isNaN(parsed.getTime())) {
     console.warn(`⚠️ Invalid date string: "${dateString}", using current timestamp`);
     return new Date();
   }
-  
+
   return parsed;
 };
 

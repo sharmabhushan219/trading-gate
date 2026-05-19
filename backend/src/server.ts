@@ -45,6 +45,11 @@ import {
   savePortfolioSnapshot,
   type HoldingView,
 } from './services/portfolio/portfolio-intelligence.service.js';
+import sentimentAnalysisService from './services/ai/sentiment-analysis.service.js';
+import pricePredictionService from './services/ai/price-prediction.service.js';
+import patternRecognitionService from './services/ai/pattern-recognition.service.js';
+import riskAssessmentService from './services/ai/risk-assessment.service.js';
+import recommendationEngineService from './services/ai/recommendation-engine.service.js';
 
 interface Trade {
   id: string;
@@ -1072,6 +1077,7 @@ hapiServer.route({
   path: '/api/chart',
   handler: async (request, h) => {
     try {
+      const timeframe = (request.query.timeframe as string) || '15M';
       const token = extractBearerToken(request.headers.authorization);
       const user = verifyDashboardToken(token!);
       
@@ -1092,7 +1098,38 @@ hapiServer.route({
         );
       }
 
-      const candles = await getCandlesForAnalysis(user.username, dbUser.angelApiKey || undefined)
+      const now = new Date();
+      let fromDate: Date;
+      let interval: string;
+
+      if (timeframe === '1M') {
+        interval = 'ONE_MONTH';
+        fromDate = new Date(now.getTime() - 20 * 365 * 24 * 60 * 60 * 1000); // 20 years
+      } else if (timeframe === '1W') {
+        interval = 'ONE_WEEK';
+        fromDate = new Date(now.getTime() - 10 * 365 * 24 * 60 * 60 * 1000); // 10 years
+      } else if (timeframe === '1D') {
+        interval = 'ONE_DAY';
+        fromDate = new Date(now.getTime() - 5 * 365 * 24 * 60 * 60 * 1000); // 5 years
+      } else {
+        interval = 'FIFTEEN_MINUTE';
+        fromDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000); // 30 days
+      }
+
+      let candles = await angelService.getCandles(
+        user.username,
+        'NIFTY',
+        formatDateForCandles(fromDate),
+        formatDateForCandles(now),
+        interval,
+        dbUser.angelApiKey || undefined
+      );
+
+      // Clean timestamps for UI mapping
+      candles = candles.map(c => ({
+          ...c,
+          timestamp: timeframe === '15M' ? c.timestamp : String(c.timestamp).split('T')[0]
+      }));
 
       if (!candles || candles.length === 0) {
         return { success: false, message: 'No candle data available', error: 'NO_DATA' };
@@ -1184,6 +1221,7 @@ hapiServer.route({
           { symbol: 'GRASIM', name: 'Grasim Industries', price: 1890, marketCap: 'LARGE_CAP', exchange: 'NSE' },
           { symbol: 'TATAMOTORS', name: 'Tata Motors', price: 920, marketCap: 'LARGE_CAP', exchange: 'NSE' },
           { symbol: 'ONGC', name: 'Oil and Natural Gas Corp', price: 180, marketCap: 'LARGE_CAP', exchange: 'NSE' },
+          { symbol: 'OIL', name: 'Oil India', price: 520, marketCap: 'MID_CAP', exchange: 'NSE' },
           { symbol: 'APOLLOHOSP', name: 'Apollo Hospitals', price: 6780, marketCap: 'LARGE_CAP', exchange: 'NSE' },
           { symbol: 'PIDILITIND', name: 'Pidilite Industries', price: 2850, marketCap: 'LARGE_CAP', exchange: 'NSE' },
           { symbol: 'POWERGRID', name: 'Power Grid Corporation', price: 280, marketCap: 'LARGE_CAP', exchange: 'NSE' },
@@ -1895,7 +1933,8 @@ hapiServer.route({
   path: '/api/stock/{symbol}',
   handler: async (request, h) => {
     try {
-      const { symbol } = request.params;
+      const { symbol: rawSymbol } = request.params;
+      const symbol = rawSymbol.toUpperCase().replace(/-(EQ|BE|BL|BZ|SM|ST)$/i, '');
       const token = extractBearerToken(request.headers.authorization);
       const user = verifyDashboardToken(token!);
       
@@ -1926,7 +1965,7 @@ hapiServer.route({
             volume: Number(candle.volume ?? 0),
           }));
 
-      const liveQuote = cachedStocks?.find((stock) => stock.symbol === symbol.toUpperCase());
+      let liveQuote = cachedStocks?.find((stock) => stock.symbol === symbol.toUpperCase());
       const profile = await stockProfileService.getBaseProfile(symbol.toUpperCase());
       const now = new Date();
       const dailyStart = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
@@ -1935,6 +1974,7 @@ hapiServer.route({
       let liveDaily: any[] = [];
       let liveWeekly: any[] = [];
       let liveMonthly: any[] = [];
+      let fetchedLtp: number | undefined;
 
       try {
         if (!angelService.getJwtToken(user.username)) {
@@ -1945,6 +1985,20 @@ hapiServer.route({
             dbUser.angelTotpSecret || undefined,
             dbUser.angelApiKey || undefined
           );
+        }
+
+        const resolvedInstrument = await instrumentService.resolveInstrument(symbol, 'NSE');
+        if (resolvedInstrument) {
+          try {
+            fetchedLtp = await angelService.getQuoteForSymbol(
+              user.username,
+              resolvedInstrument.token,
+              resolvedInstrument.exchange,
+              dbUser.angelApiKey || undefined
+            );
+          } catch (e: any) {
+            console.warn(`Failed to fetch LTP for ${symbol}:`, e.message);
+          }
         }
 
         const results = await Promise.allSettled([
@@ -1979,6 +2033,10 @@ hapiServer.route({
         liveMonthly = results[2].status === 'fulfilled' ? normalizeCandles(results[2].value) : [];
       } catch (brokerError) {
         console.error(`⚠️ Live candle fetch failed for ${symbol}, using resilient fallback:`, brokerError);
+      }
+
+      if (fetchedLtp !== undefined) {
+        liveQuote = { ...liveQuote, price: fetchedLtp };
       }
 
       const stockData = stockProfileService.buildStockDetail(
@@ -2623,6 +2681,498 @@ hapiServer.route({
         success: false,
         message: `Automation runs fetch failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
       };
+    }
+  }
+});
+
+// AI/ML Service Endpoints
+
+hapiServer.route({
+  method: 'POST',
+  path: '/api/ai/sentiment',
+  handler: async (request, h) => {
+    try {
+      const { text } = request.payload as { text: string };
+      
+      if (!text) {
+        return h.response({
+          success: false,
+          message: 'Text is required'
+        }).code(400);
+      }
+
+      const sentiment = await sentimentAnalysisService.analyzeSentiment(text);
+
+      return {
+        success: true,
+        sentiment
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/ai/sentiment:', error);
+      return h.response({
+        success: false,
+        message: `Sentiment analysis failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+      }).code(500);
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'POST',
+  path: '/api/ai/sentiment/news',
+  handler: async (request, h) => {
+    try {
+      const { symbol, newsItems } = request.payload as { 
+        symbol: string;
+        newsItems: Array<{ title: string; description: string; source: string; timestamp: string }>;
+      };
+      
+      if (!symbol || !newsItems) {
+        return h.response({
+          success: false,
+          message: 'Symbol and newsItems are required'
+        }).code(400);
+      }
+
+      const sentiment = await sentimentAnalysisService.getSymbolSentiment(symbol, newsItems);
+
+      return {
+        success: true,
+        sentiment
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/ai/sentiment/news:', error);
+      return h.response({
+        success: false,
+        message: `News sentiment analysis failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+      }).code(500);
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'POST',
+  path: '/api/ai/prediction/price',
+  handler: async (request, h) => {
+    try {
+      const { symbol, historicalData, timeframe } = request.payload as {
+        symbol: string;
+        historicalData: Array<{
+          timestamp: number;
+          open: number;
+          high: number;
+          low: number;
+          close: number;
+          volume: number;
+        }>;
+        timeframe?: string;
+      };
+      
+      if (!symbol || !historicalData) {
+        return h.response({
+          success: false,
+          message: 'Symbol and historicalData are required'
+        }).code(400);
+      }
+
+      const prediction = await pricePredictionService.predictPrice(
+        symbol,
+        historicalData,
+        timeframe || '1D'
+      );
+
+      return {
+        success: true,
+        prediction
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/ai/prediction/price:', error);
+      return h.response({
+        success: false,
+        message: `Price prediction failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+      }).code(500);
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'POST',
+  path: '/api/ai/prediction/multi-timeframe',
+  handler: async (request, h) => {
+    try {
+      const { symbol, dailyData, weeklyData, monthlyData } = request.payload as {
+        symbol: string;
+        dailyData: Array<{
+          timestamp: number;
+          open: number;
+          high: number;
+          low: number;
+          close: number;
+          volume: number;
+        }>;
+        weeklyData: Array<{
+          timestamp: number;
+          open: number;
+          high: number;
+          low: number;
+          close: number;
+          volume: number;
+        }>;
+        monthlyData: Array<{
+          timestamp: number;
+          open: number;
+          high: number;
+          low: number;
+          close: number;
+          volume: number;
+        }>;
+      };
+      
+      if (!symbol || !dailyData || !weeklyData || !monthlyData) {
+        return h.response({
+          success: false,
+          message: 'Symbol and all timeframe data are required'
+        }).code(400);
+      }
+
+      const predictions = await pricePredictionService.generateMultiTimeframePredictions(
+        symbol,
+        dailyData,
+        weeklyData,
+        monthlyData
+      );
+
+      return {
+        success: true,
+        predictions
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/ai/prediction/multi-timeframe:', error);
+      return h.response({
+        success: false,
+        message: `Multi-timeframe prediction failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+      }).code(500);
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'POST',
+  path: '/api/ai/patterns',
+  handler: async (request, h) => {
+    try {
+      const { symbol, priceData } = request.payload as {
+        symbol: string;
+        priceData: Array<{
+          timestamp: number;
+          open: number;
+          high: number;
+          low: number;
+          close: number;
+          volume: number;
+        }>;
+      };
+      
+      if (!symbol || !priceData) {
+        return h.response({
+          success: false,
+          message: 'Symbol and priceData are required'
+        }).code(400);
+      }
+
+      const patterns = await patternRecognitionService.detectAllPatterns(symbol, priceData);
+
+      return {
+        success: true,
+        patterns
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/ai/patterns:', error);
+      return h.response({
+        success: false,
+        message: `Pattern detection failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+      }).code(500);
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'POST',
+  path: '/api/ai/risk/portfolio',
+  handler: async (request, h) => {
+    try {
+      const { holdings, marketData, userRiskTolerance } = request.payload as {
+        holdings: Array<{
+          symbol: string;
+          quantity: number;
+          avgPrice: number;
+          currentPrice: number;
+          investment: number;
+          currentValue: number;
+          pnl: number;
+          pnlPercent: number;
+        }>;
+        marketData: Map<string, {
+          symbol: string;
+          price: number;
+          volatility: number;
+          beta: number;
+          volume: number;
+          sector: string;
+        }>;
+        userRiskTolerance?: 'conservative' | 'moderate' | 'aggressive';
+      };
+      
+      if (!holdings || !marketData) {
+        return h.response({
+          success: false,
+          message: 'Holdings and marketData are required'
+        }).code(400);
+      }
+
+      // Convert marketData object to Map for the service
+      const marketDataMap = new Map(Object.entries(marketData));
+
+      const riskAssessment = await riskAssessmentService.assessPortfolioRisk(
+        holdings,
+        marketDataMap,
+        userRiskTolerance || 'moderate'
+      );
+
+      return {
+        success: true,
+        riskAssessment: {
+          ...riskAssessment,
+          stopLossLevels: Object.fromEntries(riskAssessment.stopLossLevels),
+          positionSizeRecommendations: Object.fromEntries(riskAssessment.positionSizeRecommendations)
+        }
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/ai/risk/portfolio:', error);
+      return h.response({
+        success: false,
+        message: `Portfolio risk assessment failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+      }).code(500);
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'POST',
+  path: '/api/ai/risk/position',
+  handler: async (request, h) => {
+    try {
+      const { holding, marketData, userRiskTolerance } = request.payload as {
+        holding: {
+          symbol: string;
+          quantity: number;
+          avgPrice: number;
+          currentPrice: number;
+          investment: number;
+          currentValue: number;
+          pnl: number;
+          pnlPercent: number;
+        };
+        marketData: {
+          symbol: string;
+          price: number;
+          volatility: number;
+          beta: number;
+          volume: number;
+          sector: string;
+        };
+        userRiskTolerance?: 'conservative' | 'moderate' | 'aggressive';
+      };
+      
+      if (!holding || !marketData) {
+        return h.response({
+          success: false,
+          message: 'Holding and marketData are required'
+        }).code(400);
+      }
+
+      const riskAssessment = await riskAssessmentService.assessPositionRisk(
+        holding,
+        marketData,
+        userRiskTolerance || 'moderate'
+      );
+
+      return {
+        success: true,
+        riskAssessment
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/ai/risk/position:', error);
+      return h.response({
+        success: false,
+        message: `Position risk assessment failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+      }).code(500);
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'POST',
+  path: '/api/ai/risk/var',
+  handler: async (request, h) => {
+    try {
+      const { holdings, marketData, confidenceLevel, timeHorizon } = request.payload as {
+        holdings: Array<{
+          symbol: string;
+          quantity: number;
+          avgPrice: number;
+          currentPrice: number;
+          investment: number;
+          currentValue: number;
+          pnl: number;
+          pnlPercent: number;
+        }>;
+        marketData: Map<string, {
+          symbol: string;
+          price: number;
+          volatility: number;
+          beta: number;
+          volume: number;
+          sector: string;
+        }>;
+        confidenceLevel?: number;
+        timeHorizon?: number;
+      };
+      
+      if (!holdings || !marketData) {
+        return h.response({
+          success: false,
+          message: 'Holdings and marketData are required'
+        }).code(400);
+      }
+
+      // Convert marketData object to Map for the service
+      const marketDataMap = new Map(Object.entries(marketData));
+
+      const varResult = await riskAssessmentService.calculateVaR(
+        holdings,
+        marketDataMap,
+        confidenceLevel || 0.95,
+        timeHorizon || 1
+      );
+
+      return {
+        success: true,
+        varResult
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/ai/risk/var:', error);
+      return h.response({
+        success: false,
+        message: `VaR calculation failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+      }).code(500);
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'POST',
+  path: '/api/ai/recommendations',
+  handler: async (request, h) => {
+    try {
+      const { userProfile, marketData, portfolioHoldings, limit } = request.payload as {
+        userProfile: {
+          userId: string;
+          riskTolerance: 'conservative' | 'moderate' | 'aggressive';
+          investmentHorizon: 'short' | 'medium' | 'long';
+          preferredSectors: string[];
+          tradingStyle: 'day' | 'swing' | 'position' | 'investor';
+          averagePositionSize: number;
+          winRate: number;
+          totalTrades: number;
+        };
+        marketData: Array<{
+          symbol: string;
+          name: string;
+          price: number;
+          change: number;
+          changePercent: number;
+          volume: number;
+          marketCap: string;
+          sector: string;
+          pe: number;
+          pb: number;
+          dividendYield: number;
+          volatility: number;
+          beta: number;
+          rsi: number;
+          macd: number;
+          trend: 'uptrend' | 'downtrend' | 'sideways';
+        }>;
+        portfolioHoldings?: string[];
+        limit?: number;
+      };
+      
+      if (!userProfile || !marketData) {
+        return h.response({
+          success: false,
+          message: 'UserProfile and marketData are required'
+        }).code(400);
+      }
+
+      const recommendations = await recommendationEngineService.generateRecommendations(
+        userProfile,
+        marketData,
+        portfolioHoldings || [],
+        limit || 10
+      );
+
+      return {
+        success: true,
+        recommendations
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/ai/recommendations:', error);
+      return h.response({
+        success: false,
+        message: `Recommendation generation failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+      }).code(500);
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'POST',
+  path: '/api/ai/recommendations/update-profile',
+  handler: async (request, h) => {
+    try {
+      const { userId, recentTrades } = request.payload as {
+        userId: string;
+        recentTrades: Array<{
+          symbol: string;
+          profitLoss: number;
+          holdingPeriod: number;
+          sector: string;
+        }>;
+      };
+      
+      if (!userId || !recentTrades) {
+        return h.response({
+          success: false,
+          message: 'UserId and recentTrades are required'
+        }).code(400);
+      }
+
+      const updatedProfile = await recommendationEngineService.updateUserProfile(
+        userId,
+        recentTrades
+      );
+
+      return {
+        success: true,
+        profile: updatedProfile
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/ai/recommendations/update-profile:', error);
+      return h.response({
+        success: false,
+        message: `Profile update failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+      }).code(500);
     }
   }
 });

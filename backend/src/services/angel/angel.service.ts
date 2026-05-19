@@ -144,7 +144,13 @@ class AngelService {
         volume: raw[5],
       }));
     } catch (error: any) {
-      console.error(`❌ Error fetching candle data for ${symbol}:`, error.response?.data || error.message);
+      if (error.response?.status === 400) {
+        console.warn(`⚠️ Invalid candle data request for ${symbol} (400 error) - possibly invalid symbol or date range`);
+      } else if (error.response?.status === 429) {
+        console.warn(`⚠️ Rate limited for ${symbol} (429 error) - waiting before retry`);
+      } else {
+        console.error(`❌ Error fetching candle data for ${symbol}:`, error.response?.data || error.message);
+      }
       
       // If API fails, return empty array to trigger fallback
       return [];

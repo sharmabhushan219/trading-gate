@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Container, Typography, Button, Box, Alert } from '@mui/material'
+import { Container, Typography, Button, Box, Alert, ButtonGroup } from '@mui/material'
 import { useNavigate } from 'react-router-dom'
 import LogoutIcon from '@mui/icons-material/Logout'
 import NiftyChart from '../components/Charts/NiftyChart'
@@ -9,13 +10,15 @@ import { useAuth } from '../auth/AuthProvider'
 const ChartPage = () => {
     const navigate = useNavigate()
     const { logout } = useAuth()
+    const [timeframe, setTimeframe] = useState('15M')
+
     const { data, isLoading, error } = useQuery({
-        queryKey: ['chart'],
-        queryFn: fetchChartData,
+        queryKey: ['chart', timeframe],
+        queryFn: () => fetchChartData(timeframe),
         refetchInterval: 60 * 1000
     })
 
-    if (isLoading) return <Typography>Loading chart...</Typography>
+    if (isLoading) return <Typography sx={{ p: 3, color: 'white' }}>Loading chart...</Typography>
     
     if (error) return (
         <Container maxWidth="md" sx={{ mt: 4 }}>
@@ -39,8 +42,6 @@ const ChartPage = () => {
         </Container>
     )
 
-    console.log('Chart data:', data) // 👈 check structure first
-
     return (
         <Box sx={{ p: 3, minHeight: '100vh', bgcolor: '#0a0a0a' }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 2 }}>
@@ -51,9 +52,32 @@ const ChartPage = () => {
                     Logout
                 </Button>
             </Box>
-            <Typography variant="h5" sx={{ mb: 3 }}>
-                NIFTY 50 — 15min Chart
-            </Typography>
+            
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+                <Typography variant="h5" color="white">
+                    NIFTY 50 — {timeframe} Chart
+                </Typography>
+                
+                <ButtonGroup variant="outlined" aria-label="timeframe selection">
+                    <Button 
+                        onClick={() => setTimeframe('15M')}
+                        variant={timeframe === '15M' ? 'contained' : 'outlined'}
+                    >15M</Button>
+                    <Button 
+                        onClick={() => setTimeframe('1D')}
+                        variant={timeframe === '1D' ? 'contained' : 'outlined'}
+                    >1D</Button>
+                    <Button 
+                        onClick={() => setTimeframe('1W')}
+                        variant={timeframe === '1W' ? 'contained' : 'outlined'}
+                    >1W</Button>
+                    <Button 
+                        onClick={() => setTimeframe('1M')}
+                        variant={timeframe === '1M' ? 'contained' : 'outlined'}
+                    >1M</Button>
+                </ButtonGroup>
+            </Box>
+
             <NiftyChart
                 candles={data.candles}
                 ema20={data.indicators.ema20}

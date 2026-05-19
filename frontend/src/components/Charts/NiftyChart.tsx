@@ -218,24 +218,52 @@ const NiftyChart: React.FC<NiftyChartProps> = ({ candles, ema20, rsi, macd, resi
     useEffect(() => {
         if (!candleSeriesRef.current || !emaSeriesRef.current || !chartRef.current) return
 
+        const formatTime = (ts: string) => {
+            const isDailyOrHigher = ts.length === 10; // yyyy-mm-dd
+            return isDailyOrHigher ? ts : ((new Date(ts).getTime() / 1000) as UTCTimestamp);
+        }
+        const parseSortKey = (ts: string) => new Date(ts).getTime()
+
+        // Remove duplicate timestamps and ensure ascending order for candle data
+        const uniqueCandles = new Map()
+        candles.forEach(candle => {
+            const sortKey = parseSortKey(candle.timestamp)
+            if (!uniqueCandles.has(sortKey)) {
+                uniqueCandles.set(sortKey, {
+                    time: formatTime(candle.timestamp) as any,
+                    open: candle.open,
+                    high: candle.high,
+                    low: candle.low,
+                    close: candle.close,
+                    sortKey
+                })
+            }
+        })
+        const sortedCandles = Array.from(uniqueCandles.values())
+            .sort((a, b) => a.sortKey - b.sortKey)
+            .map(({ sortKey, ...rest }) => rest)
+
         // Set candle data
-        candleSeriesRef.current.setData(
-            candles.map(c => ({
-                time: (new Date(c.timestamp).getTime() / 1000) as UTCTimestamp,
-                open: c.open,
-                high: c.high,
-                low: c.low,
-                close: c.close,
-            }))
-        )
+        candleSeriesRef.current.setData(sortedCandles)
+
+        // Remove duplicate timestamps and ensure ascending order for EMA20 data
+        const uniqueEma = new Map()
+        ema20.forEach(point => {
+            const sortKey = parseSortKey(point.timestamp)
+            if (!uniqueEma.has(sortKey)) {
+                uniqueEma.set(sortKey, {
+                    time: formatTime(point.timestamp) as any,
+                    value: point.value,
+                    sortKey
+                })
+            }
+        })
+        const sortedEma = Array.from(uniqueEma.values())
+            .sort((a, b) => a.sortKey - b.sortKey)
+            .map(({ sortKey, ...rest }) => rest)
 
         // Set EMA20 data
-        emaSeriesRef.current.setData(
-            ema20.map(e => ({
-                time: (new Date(e.timestamp).getTime() / 1000) as UTCTimestamp,
-                value: e.value,
-            }))
-        )
+        emaSeriesRef.current.setData(sortedEma)
 
         // Remove old price lines
         priceLineRef.current.forEach(line => {
@@ -265,32 +293,56 @@ const NiftyChart: React.FC<NiftyChartProps> = ({ candles, ema20, rsi, macd, resi
         })
         priceLineRef.current.push(supportLine)
 
-        // RSI data
+        // RSI data - remove duplicate timestamps and ensure ascending order
         if (rsiSeriesRef.current) {
-            rsiSeriesRef.current.setData(
-                rsi.map(r => ({
-                    time: (new Date(r.timestamp).getTime() / 1000) as UTCTimestamp,
-                    value: r.value,
-                }))
-            )
+            const uniqueRsi = new Map()
+            rsi.forEach(point => {
+                const sortKey = parseSortKey(point.timestamp)
+                if (!uniqueRsi.has(sortKey)) {
+                    uniqueRsi.set(sortKey, {
+                        time: formatTime(point.timestamp) as any,
+                        value: point.value,
+                        sortKey
+                    })
+                }
+            })
+            const sortedRsi = Array.from(uniqueRsi.values())
+                .sort((a, b) => a.sortKey - b.sortKey)
+                .map(({ sortKey, ...rest }) => rest)
+            rsiSeriesRef.current.setData(sortedRsi)
         }
 
-        // MACD data
+        // MACD data - remove duplicate timestamps and ensure ascending order
         if (macdSeriesRef.current && macdSignalSeriesRef.current) {
-            macdSeriesRef.current.setData(
-                macd.map(m => ({
-                    time: (new Date(m.timestamp).getTime() / 1000) as UTCTimestamp,
-                    value: m.value,
-                }))
-            )
-            macdSignalSeriesRef.current.setData(
-                macd
-                    .filter(m => m.signal !== null)
-                    .map(m => ({
-                        time: (new Date(m.timestamp).getTime() / 1000) as UTCTimestamp,
-                        value: m.signal!,
-                    }))
-            )
+            const uniqueMacd = new Map()
+            const uniqueMacdSignal = new Map()
+            
+            macd.forEach(point => {
+                const sortKey = parseSortKey(point.timestamp)
+                if (!uniqueMacd.has(sortKey)) {
+                    uniqueMacd.set(sortKey, {
+                        time: formatTime(point.timestamp) as any,
+                        value: point.value,
+                        sortKey
+                    })
+                }
+                if (point.signal !== null && !uniqueMacdSignal.has(sortKey)) {
+                    uniqueMacdSignal.set(sortKey, {
+                        time: formatTime(point.timestamp) as any,
+                        value: point.signal,
+                        sortKey
+                    })
+                }
+            })
+            const sortedMacd = Array.from(uniqueMacd.values())
+                .sort((a, b) => a.sortKey - b.sortKey)
+                .map(({ sortKey, ...rest }) => rest)
+            macdSeriesRef.current.setData(sortedMacd)
+
+            const sortedMacdSignal = Array.from(uniqueMacdSignal.values())
+                .sort((a, b) => a.sortKey - b.sortKey)
+                .map(({ sortKey, ...rest }) => rest)
+            macdSignalSeriesRef.current.setData(sortedMacdSignal)
         }
 
         // Fit content to view
@@ -303,7 +355,7 @@ const NiftyChart: React.FC<NiftyChartProps> = ({ candles, ema20, rsi, macd, resi
     return (
         <Box>
             <Paper elevation={3} sx={{ p: 2, mb: 1 }}>
-                <Typography variant="caption" color="text.secondary">NIFTY 15min + EMA20</Typography>
+                <Typography variant="caption" color="text.secondary">Price with EMA20</Typography>
                 <div ref={chartContainerRef} style={{ height: '450px' }} />
             </Paper>
 

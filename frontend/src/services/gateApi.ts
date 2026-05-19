@@ -221,8 +221,8 @@ export const placeTrade = async (payload: TradeRequest) => {
   return response.data
 }
 
-export const fetchChartData = async () => {
-  const response = await api.get('/api/chart')
+export const fetchChartData = async (timeframe: string = '15M') => {
+  const response = await api.get(`/api/chart?timeframe=${timeframe}`)
   return response.data
 }
 

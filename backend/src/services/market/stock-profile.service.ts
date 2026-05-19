@@ -375,7 +375,7 @@ class StockProfileService {
     const monthlyBundle = toChartBundle(monthlyCandles);
     const latestDaily = dailyCandles[dailyCandles.length - 1];
     const previousDaily = dailyCandles[dailyCandles.length - 2] ?? latestDaily;
-    const price = latestDaily.close;
+    const price = marketQuote?.price ?? latestDaily.close;
     const change = round(price - previousDaily.close);
     const changePercent = round(previousDaily.close !== 0 ? (change / previousDaily.close) * 100 : 0);
     const high52Week = round(

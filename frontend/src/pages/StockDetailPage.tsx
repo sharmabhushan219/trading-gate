@@ -19,6 +19,7 @@ import LogoutIcon from '@mui/icons-material/Logout'
 import ShowChartIcon from '@mui/icons-material/ShowChart'
 import TrendingUpIcon from '@mui/icons-material/TrendingUp'
 import ShoppingCartIcon from '@mui/icons-material/ShoppingCart'
+import PsychologyIcon from '@mui/icons-material/Psychology'
 import { useAuth } from '../auth/AuthProvider'
 import { api, buyStock, sellStock } from '../services/gateApi'
 import { safeToFixed, safeToLocaleString } from '../utils/formatters'
@@ -129,6 +130,46 @@ const StockDetailPage = () => {
   })
 
   const stock = stockQuery.data?.stock
+
+  // AI Insights Queries
+  const pricePredictionQuery = useQuery({
+    queryKey: ['ai-prediction', symbol, timeframe],
+    queryFn: async () => {
+      try {
+        const historicalData = stock?.timeframes[timeframe]?.candles || []
+        const response = await api.post('/api/ai/prediction/price', {
+          symbol,
+          historicalData,
+          timeframe
+        })
+        return response.data
+      } catch (error) {
+        console.error('AI price prediction error:', error)
+        return { success: false, prediction: null }
+      }
+    },
+    enabled: Boolean(symbol && stock),
+    retry: false,
+  })
+
+  const patternRecognitionQuery = useQuery({
+    queryKey: ['ai-patterns', symbol],
+    queryFn: async () => {
+      try {
+        const priceData = stock?.dailyData || []
+        const response = await api.post('/api/ai/patterns', {
+          symbol,
+          priceData
+        })
+        return response.data
+      } catch (error) {
+        console.error('AI pattern recognition error:', error)
+        return { success: false, patterns: null }
+      }
+    },
+    enabled: Boolean(symbol && stock),
+    retry: false,
+  })
 
   const buyMutation = useMutation({
     mutationFn: () => buyStock(symbol!, quantity, stock?.price || 0),
@@ -292,6 +333,7 @@ const StockDetailPage = () => {
           <Tab label="Chart Desk" />
           <Tab label="Technical Read" />
           <Tab label="Business Lens" />
+          <Tab label="AI Insights" icon={<PsychologyIcon />} />
         </Tabs>
 
         <Box sx={{ px: { xs: 2, md: 3 }, pb: 3 }}>
@@ -513,6 +555,144 @@ const StockDetailPage = () => {
                     </Typography>
                   ))}
                 </Box>
+              </Paper>
+            </Box>
+          </TabPanel>
+
+          <TabPanel value={tabValue} index={3}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', xl: '1fr 1fr' }, gap: 3 }}>
+              <Paper sx={panelSx}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
+                  <PsychologyIcon sx={{ color: '#7dd3fc' }} />
+                  <Typography variant="h6" fontWeight={800}>
+                    AI Price Prediction
+                  </Typography>
+                </Box>
+                {pricePredictionQuery.isLoading ? (
+                  <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}>
+                    <CircularProgress size={24} />
+                  </Box>
+                ) : pricePredictionQuery.data?.success && pricePredictionQuery.data.prediction ? (
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+                    {[
+                      { label: 'Predicted Price', value: `₹${safeToFixed(pricePredictionQuery.data.prediction?.predictedPrice || 0)}` },
+                      { label: 'Current Price', value: `₹${safeToFixed(stock.price)}` },
+                      { label: 'Trend', value: pricePredictionQuery.data.prediction?.trend?.toUpperCase() || 'N/A' },
+                      { label: 'Confidence', value: `${safeToFixed((pricePredictionQuery.data.prediction?.confidence || 0) * 100)}%` },
+                      { label: 'Support Level', value: `₹${safeToFixed(pricePredictionQuery.data.prediction?.supportLevel || 0)}` },
+                      { label: 'Resistance Level', value: `₹${safeToFixed(pricePredictionQuery.data.prediction?.resistanceLevel || 0)}` },
+                    ].map((item) => (
+                      <Box
+                        key={item.label}
+                        sx={{
+                          p: 1.6,
+                          borderRadius: 3,
+                          border: '1px solid rgba(148,163,184,0.12)',
+                          background: 'rgba(15,23,42,0.46)',
+                        }}
+                      >
+                        <Typography variant="caption" color="text.secondary">
+                          {item.label}
+                        </Typography>
+                        <Typography variant="body1" fontWeight={700} sx={{ mt: 0.35 }}>
+                          {item.value}
+                        </Typography>
+                      </Box>
+                    ))}
+                    <Box sx={{ mt: 1, p: 1.5, borderRadius: 2, background: 'rgba(125,211,252,0.08)', border: '1px solid rgba(125,211,252,0.2)' }}>
+                      <Typography variant="caption" color="text.secondary">
+                        Technical Indicators
+                      </Typography>
+                      <Box sx={{ display: 'flex', gap: 2, mt: 0.5 }}>
+                        <Typography variant="body2">
+                          RSI: {safeToFixed(pricePredictionQuery.data.prediction?.technicalIndicators?.rsi || 0)}
+                        </Typography>
+                        <Typography variant="body2">
+                          MACD: {safeToFixed(pricePredictionQuery.data.prediction?.technicalIndicators?.macd || 0)}
+                        </Typography>
+                        <Typography variant="body2">
+                          EMA: {safeToFixed(pricePredictionQuery.data.prediction?.technicalIndicators?.ema || 0)}
+                        </Typography>
+                      </Box>
+                    </Box>
+                  </Box>
+                ) : (
+                  <Alert severity="info">
+                    Price prediction not available. Need more historical data.
+                  </Alert>
+                )}
+              </Paper>
+
+              <Paper sx={panelSx}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
+                  <PsychologyIcon sx={{ color: '#34d399' }} />
+                  <Typography variant="h6" fontWeight={800}>
+                    AI Pattern Recognition
+                  </Typography>
+                </Box>
+                {patternRecognitionQuery.isLoading ? (
+                  <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}>
+                    <CircularProgress size={24} />
+                  </Box>
+                ) : patternRecognitionQuery.data?.success && patternRecognitionQuery.data.patterns ? (
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+                    <Box sx={{ p: 1.5, borderRadius: 2, background: 'rgba(52,211,153,0.08)', border: '1px solid rgba(52,211,153,0.2)' }}>
+                      <Typography variant="caption" color="text.secondary">
+                        Overall Sentiment
+                      </Typography>
+                      <Typography variant="h6" fontWeight={800} sx={{ mt: 0.5 }}>
+                        {patternRecognitionQuery.data.patterns.overallSentiment?.toUpperCase() || 'N/A'}
+                      </Typography>
+                    </Box>
+
+                    {patternRecognitionQuery.data.patterns.strongestPattern && (
+                      <Box sx={{ p: 1.5, borderRadius: 2, background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.2)' }}>
+                        <Typography variant="caption" color="text.secondary">
+                          Strongest Pattern
+                      </Typography>
+                      <Typography variant="subtitle1" fontWeight={800} sx={{ mt: 0.5 }}>
+                        {patternRecognitionQuery.data.patterns.strongestPattern?.name || 'N/A'}
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                        {patternRecognitionQuery.data.patterns.strongestPattern?.description || 'No description'}
+                      </Typography>
+                      <Typography variant="caption" sx={{ mt: 0.5, color: patternRecognitionQuery.data.patterns.strongestPattern?.type === 'bullish' ? '#86efac' : patternRecognitionQuery.data.patterns.strongestPattern?.type === 'bearish' ? '#fca5a5' : '#cbd5e1' }}>
+                        Confidence: {safeToFixed((patternRecognitionQuery.data.patterns.strongestPattern?.confidence || 0) * 100)}%
+                      </Typography>
+                    </Box>
+                    )}
+
+                    <Box>
+                      <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>
+                        Detected Patterns ({(patternRecognitionQuery.data.patterns.candlestickPatterns?.length || 0) + (patternRecognitionQuery.data.patterns.chartPatterns?.length || 0) + (patternRecognitionQuery.data.patterns.trendPatterns?.length || 0)})
+                      </Typography>
+                      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                        {(patternRecognitionQuery.data.patterns.candlestickPatterns || []).slice(0, 3).map((pattern: { name: string; description: string }) => (
+                          <Box
+                            key={pattern.name}
+                            sx={{
+                              p: 1.2,
+                              borderRadius: 2,
+                              border: '1px solid rgba(148,163,184,0.12)',
+                              background: 'rgba(15,23,42,0.46)',
+                            }}
+                          >
+                            <Typography variant="body2" fontWeight={700}>
+                              {pattern.name}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {pattern.description}
+                            </Typography>
+                          </Box>
+                        ))}
+                      </Box>
+                    </Box>
+                  </Box>
+                ) : (
+                  <Alert severity="info">
+                    Pattern recognition not available. Need more price data.
+                  </Alert>
+                )}
               </Paper>
             </Box>
           </TabPanel>

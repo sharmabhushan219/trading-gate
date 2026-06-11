@@ -25,6 +25,7 @@ import orderService from './services/angel/order.service.js';
 import { calculateEMA, calculateMACD } from './services/indicators/macd.service.js';
 import { calculateRSI } from './services/indicators/rsi.service.js';
 import { connectDatabase } from './lib/database.js';
+import { normalizeSymbol, symbolsMatch } from './lib/symbol.js';
 import TradeModel from './models/trade.model.js';
 import TradeLearningModel from './models/trade-learning.model.js';
 import instrumentService from './services/angel/instrument.service.js';
@@ -33,8 +34,12 @@ import globalMacroService from './services/market/global-macro.service.js';
 import marketScoutService from './services/market/market-scout.service.js';
 import stockProfileService from './services/market/stock-profile.service.js';
 import autoSellService from './services/portfolio/auto-sell.service.js';
+import journalSyncService from './services/portfolio/journal-sync.service.js';
+import pnlAnalyticsService from './services/portfolio/pnl-analytics.service.js';
+import autoSellMonitorService from './services/portfolio/auto-sell-monitor.service.js';
 import projectReportService from './services/report/project-report.service.js';
 import AutoSellRunModel from './models/auto-sell-run.model.js';
+import PositionAutoSellRule from './models/position-auto-sell-rule.model.js';
 import {
   buildHoldingView,
   buildJournalCsv,
@@ -250,6 +255,11 @@ const ensureAngelSession = async (user: User) => {
   }
 };
 
+const findUserHolding = async (userId: string, symbol: string) => {
+  const rows = await Portfolio.findAll({ where: { userId } });
+  return rows.find((row) => symbolsMatch(row.symbol, symbol)) ?? null;
+};
+
 const buildPortfolioFromDb = async (userId: string) => {
   const dbPortfolio = await Portfolio.findAll({
     where: { userId },
@@ -283,7 +293,9 @@ const syncPortfolioFromBroker = async (user: User) => {
   await Portfolio.destroy({ where: { userId: user.id } });
 
   for (const holding of holdings) {
-    const symbol = holding.tradingsymbol || holding.tradingSymbol || holding.symbol || '';
+    const symbol = normalizeSymbol(
+      holding.tradingsymbol || holding.tradingSymbol || holding.symbol || ''
+    );
     const quantity = Number(holding.quantity || 0);
     const averagePrice = Number(holding.averageprice || holding.avgPrice || holding.averagePrice || 0);
     const currentPrice = Number(holding.ltp || holding.lastPrice || 0);
@@ -307,7 +319,9 @@ const syncPortfolioFromBroker = async (user: User) => {
     .filter((holding) => Number(holding.quantity || 0) > 0)
     .map((holding) =>
       buildHoldingView({
-        symbol: holding.tradingsymbol || holding.tradingSymbol || holding.symbol || '',
+        symbol: normalizeSymbol(
+          holding.tradingsymbol || holding.tradingSymbol || holding.symbol || ''
+        ),
         name: holding.companyname || holding.companyName || holding.tradingsymbol || holding.symbol || '',
         quantity: Number(holding.quantity || 0),
         averagePrice: Number(holding.averageprice || holding.avgPrice || holding.averagePrice || 0),
@@ -1934,7 +1948,7 @@ hapiServer.route({
   handler: async (request, h) => {
     try {
       const { symbol: rawSymbol } = request.params;
-      const symbol = rawSymbol.toUpperCase().replace(/-(EQ|BE|BL|BZ|SM|ST)$/i, '');
+      const symbol = normalizeSymbol(rawSymbol);
       const token = extractBearerToken(request.headers.authorization);
       const user = verifyDashboardToken(token!);
       
@@ -1943,6 +1957,12 @@ hapiServer.route({
       if (!dbUser) {
         return h.response({ success: false, message: 'User not found' }).code(404);
       }
+
+      const userHolding = await findUserHolding(dbUser.id, symbol);
+      const portfolioLtp =
+        userHolding && Number(userHolding.currentPrice) > 0
+          ? Number(userHolding.currentPrice)
+          : undefined;
 
       const formatDate = (date: Date) => {
         const year = date.getFullYear();
@@ -2035,13 +2055,20 @@ hapiServer.route({
         console.error(`⚠️ Live candle fetch failed for ${symbol}, using resilient fallback:`, brokerError);
       }
 
-      if (fetchedLtp !== undefined) {
-        liveQuote = { ...liveQuote, price: fetchedLtp };
+      const authoritativePrice =
+        fetchedLtp !== undefined && fetchedLtp > 0
+          ? fetchedLtp
+          : portfolioLtp !== undefined
+            ? portfolioLtp
+            : liveQuote?.price;
+
+      if (authoritativePrice !== undefined && authoritativePrice > 0) {
+        liveQuote = { ...(liveQuote ?? {}), price: authoritativePrice };
       }
 
       const stockData = stockProfileService.buildStockDetail(
         profile,
-        liveQuote
+        liveQuote?.price
           ? {
               price: liveQuote.price,
               changePercent: liveQuote.changePercent,
@@ -2056,7 +2083,25 @@ hapiServer.route({
         }
       );
 
-      return h.response({ success: true, stock: stockData }).code(200);
+      const holdingView = userHolding
+        ? buildHoldingView({
+            symbol: normalizeSymbol(userHolding.symbol),
+            name: userHolding.name,
+            quantity: Number(userHolding.quantity),
+            averagePrice: Number(userHolding.averagePrice),
+            currentPrice: stockData.price,
+            exchange: userHolding.exchange,
+            productType: userHolding.productType,
+          })
+        : null;
+
+      return h
+        .response({
+          success: true,
+          stock: stockData,
+          holding: holdingView,
+        })
+        .code(200);
     } catch (error) {
       console.error('❌ Error in /api/stock:', error);
       return { success: false, message: `Stock fetch failed: ${error instanceof Error ? error.message : 'Unknown error'}`, error: 'FETCH_FAILED' };
@@ -2379,6 +2424,385 @@ hapiServer.route({
       return {
         success: false,
         message: `Journal export failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+// Journal Sync Endpoints
+hapiServer.route({
+  method: 'POST',
+  path: '/api/journal/sync',
+  handler: async (request, h) => {
+    try {
+      const token = extractBearerToken(request.headers.authorization);
+      const user = verifyDashboardToken(token!);
+      const dbUser = await User.findOne({ where: { username: user.username } });
+
+      if (!dbUser) {
+        return h.response({ success: false, message: 'User not found' }).code(404);
+      }
+
+      const result = await journalSyncService.syncJournalFromBroker(dbUser);
+      return result;
+    } catch (error) {
+      console.error('❌ Error in /api/journal/sync:', error);
+      return {
+        success: false,
+        message: `Sync failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/journal/sync-status',
+  handler: async (request, h) => {
+    try {
+      const token = extractBearerToken(request.headers.authorization);
+      const user = verifyDashboardToken(token!);
+      const dbUser = await User.findOne({ where: { username: user.username } });
+
+      if (!dbUser) {
+        return h.response({ success: false, message: 'User not found' }).code(404);
+      }
+
+      const status = await journalSyncService.getSyncStatus(dbUser.id);
+      return {
+        success: true,
+        ...status,
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/journal/sync-status:', error);
+      return {
+        success: false,
+        message: `Failed to fetch sync status: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+// P&L Analytics Endpoints
+hapiServer.route({
+  method: 'GET',
+  path: '/api/analytics/pnl/yearly',
+  handler: async (request, h) => {
+    try {
+      const token = extractBearerToken(request.headers.authorization);
+      const user = verifyDashboardToken(token!);
+      const dbUser = await User.findOne({ where: { username: user.username } });
+
+      if (!dbUser) {
+        return h.response({ success: false, message: 'User not found' }).code(404);
+      }
+
+      const yearly = await pnlAnalyticsService.getYearlyPnL(dbUser.id);
+      return {
+        success: true,
+        data: yearly,
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/analytics/pnl/yearly:', error);
+      return {
+        success: false,
+        message: `Failed to fetch yearly P&L: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/analytics/pnl/monthly',
+  handler: async (request, h) => {
+    try {
+      const token = extractBearerToken(request.headers.authorization);
+      const user = verifyDashboardToken(token!);
+      const dbUser = await User.findOne({ where: { username: user.username } });
+
+      if (!dbUser) {
+        return h.response({ success: false, message: 'User not found' }).code(404);
+      }
+
+      const year = request.query.year ? parseInt(request.query.year as string) : new Date().getFullYear();
+      const monthly = await pnlAnalyticsService.getMonthlyPnL(dbUser.id, year);
+      return {
+        success: true,
+        year,
+        data: monthly,
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/analytics/pnl/monthly:', error);
+      return {
+        success: false,
+        message: `Failed to fetch monthly P&L: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/analytics/pnl/metrics',
+  handler: async (request, h) => {
+    try {
+      const token = extractBearerToken(request.headers.authorization);
+      const user = verifyDashboardToken(token!);
+      const dbUser = await User.findOne({ where: { username: user.username } });
+
+      if (!dbUser) {
+        return h.response({ success: false, message: 'User not found' }).code(404);
+      }
+
+      const year = request.query.year ? parseInt(request.query.year as string) : undefined;
+      const month = request.query.month ? parseInt(request.query.month as string) : undefined;
+      const metrics = await pnlAnalyticsService.getMetrics(dbUser.id, year, month);
+      return {
+        success: true,
+        data: metrics,
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/analytics/pnl/metrics:', error);
+      return {
+        success: false,
+        message: `Failed to fetch P&L metrics: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/analytics/pnl/sector',
+  handler: async (request, h) => {
+    try {
+      const token = extractBearerToken(request.headers.authorization);
+      const user = verifyDashboardToken(token!);
+      const dbUser = await User.findOne({ where: { username: user.username } });
+
+      if (!dbUser) {
+        return h.response({ success: false, message: 'User not found' }).code(404);
+      }
+
+      const year = request.query.year ? parseInt(request.query.year as string) : undefined;
+      const month = request.query.month ? parseInt(request.query.month as string) : undefined;
+      const sector = await pnlAnalyticsService.getSectorPnL(dbUser.id, year, month);
+      return {
+        success: true,
+        data: sector,
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/analytics/pnl/sector:', error);
+      return {
+        success: false,
+        message: `Failed to fetch sector P&L: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/analytics/pnl/trades',
+  handler: async (request, h) => {
+    try {
+      const token = extractBearerToken(request.headers.authorization);
+      const user = verifyDashboardToken(token!);
+      const dbUser = await User.findOne({ where: { username: user.username } });
+
+      if (!dbUser) {
+        return h.response({ success: false, message: 'User not found' }).code(404);
+      }
+
+      const year = request.query.year ? parseInt(request.query.year as string) : undefined;
+      const month = request.query.month ? parseInt(request.query.month as string) : undefined;
+      const trades = await pnlAnalyticsService.getTradeDetails(dbUser.id, year, month);
+      return {
+        success: true,
+        data: trades,
+      };
+    } catch (error) {
+      console.error('❌ Error in /api/analytics/pnl/trades:', error);
+      return {
+        success: false,
+        message: `Failed to fetch trade details: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/analytics/pnl/export',
+  handler: async (request, h) => {
+    try {
+      const token = extractBearerToken(request.headers.authorization);
+      const user = verifyDashboardToken(token!);
+      const dbUser = await User.findOne({ where: { username: user.username } });
+
+      if (!dbUser) {
+        return h.response({ success: false, message: 'User not found' }).code(404);
+      }
+
+      const year = request.query.year ? parseInt(request.query.year as string) : undefined;
+      const month = request.query.month ? parseInt(request.query.month as string) : undefined;
+      const csv = await pnlAnalyticsService.exportToCSV(dbUser.id, year, month);
+
+      return h
+        .response(csv)
+        .type('text/csv; charset=utf-8')
+        .header(
+          'Content-Disposition',
+          `attachment; filename="pnl-report-${year || 'all'}-${month || 'all'}-${getIstDateKey()}.csv"`
+        );
+    } catch (error) {
+      console.error('❌ Error in /api/analytics/pnl/export:', error);
+      return {
+        success: false,
+        message: `Failed to export P&L report: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+// Auto-Sell Rules Endpoints
+hapiServer.route({
+  method: 'POST',
+  path: '/api/auto-sell/rules',
+  handler: async (request, h) => {
+    try {
+      const token = extractBearerToken(request.headers.authorization);
+      const user = verifyDashboardToken(token!);
+      const dbUser = await User.findOne({ where: { username: user.username } });
+
+      if (!dbUser) {
+        return h.response({ success: false, message: 'User not found' }).code(404);
+      }
+
+      const payload = request.payload as any;
+      const rule = await autoSellMonitorService.createRule(
+        dbUser,
+        payload.symbol,
+        payload.name,
+        payload.quantity,
+        payload.currentPrice,
+        payload.stopLoss,
+        payload.target
+      );
+
+      return {
+        success: true,
+        data: rule,
+        message: 'Auto-sell rule created successfully',
+      };
+    } catch (error) {
+      console.error('❌ Error in POST /api/auto-sell/rules:', error);
+      return {
+        success: false,
+        message: `Failed to create auto-sell rule: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'GET',
+  path: '/api/auto-sell/rules',
+  handler: async (request, h) => {
+    try {
+      const token = extractBearerToken(request.headers.authorization);
+      const user = verifyDashboardToken(token!);
+      const dbUser = await User.findOne({ where: { username: user.username } });
+
+      if (!dbUser) {
+        return h.response({ success: false, message: 'User not found' }).code(404);
+      }
+
+      const onlyActive = (request.query.active as string) === 'true';
+      const rules = await autoSellMonitorService.getRulesForUser(dbUser.id, onlyActive);
+
+      return {
+        success: true,
+        data: rules,
+        count: rules.length,
+      };
+    } catch (error) {
+      console.error('❌ Error in GET /api/auto-sell/rules:', error);
+      return {
+        success: false,
+        message: `Failed to fetch auto-sell rules: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'PUT',
+  path: '/api/auto-sell/rules/{ruleId}',
+  handler: async (request, h) => {
+    try {
+      const token = extractBearerToken(request.headers.authorization);
+      const user = verifyDashboardToken(token!);
+      const dbUser = await User.findOne({ where: { username: user.username } });
+
+      if (!dbUser) {
+        return h.response({ success: false, message: 'User not found' }).code(404);
+      }
+
+      const ruleId = (request.params as any).ruleId;
+      const payload = request.payload as any;
+
+      const updated = await autoSellMonitorService.updateRule(ruleId, payload);
+
+      if (!updated) {
+        return h.response({ success: false, message: 'Rule not found' }).code(404);
+      }
+
+      return {
+        success: true,
+        data: updated,
+        message: 'Auto-sell rule updated successfully',
+      };
+    } catch (error) {
+      console.error('❌ Error in PUT /api/auto-sell/rules/{ruleId}:', error);
+      return {
+        success: false,
+        message: `Failed to update auto-sell rule: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      };
+    }
+  }
+});
+
+hapiServer.route({
+  method: 'DELETE',
+  path: '/api/auto-sell/rules/{ruleId}',
+  handler: async (request, h) => {
+    try {
+      const token = extractBearerToken(request.headers.authorization);
+      const user = verifyDashboardToken(token!);
+      const dbUser = await User.findOne({ where: { username: user.username } });
+
+      if (!dbUser) {
+        return h.response({ success: false, message: 'User not found' }).code(404);
+      }
+
+      const ruleId = (request.params as any).ruleId;
+      const deleted = await autoSellMonitorService.deleteRule(ruleId);
+
+      if (!deleted) {
+        return h.response({ success: false, message: 'Rule not found' }).code(404);
+      }
+
+      return {
+        success: true,
+        message: 'Auto-sell rule deleted successfully',
+      };
+    } catch (error) {
+      console.error('❌ Error in DELETE /api/auto-sell/rules/{ruleId}:', error);
+      return {
+        success: false,
+        message: `Failed to delete auto-sell rule: ${error instanceof Error ? error.message : 'Unknown error'}`,
       };
     }
   }
@@ -3208,6 +3632,7 @@ export const startServer = async () => {
     console.log(`🚀 Server running on ${hapiServer.info.uri}`);
 
     scheduleAutomationLoops();
+    autoSellMonitorService.startMonitoring();
 
     if (!isDashboardAuthConfigured()) {
       console.warn('⚠️ Dashboard auth is not fully configured. Set DASHBOARD_USERNAME, DASHBOARD_PASSWORD or DASHBOARD_PASSWORD_HASH, and JWT_SECRET.');

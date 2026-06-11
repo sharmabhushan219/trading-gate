@@ -503,3 +503,210 @@ export const downloadProjectReportPdf = async (): Promise<Blob> => {
   })
   return response.data
 }
+
+// Journal Sync Functions
+export interface SyncResult {
+  success: boolean
+  created: number
+  updated: number
+  skipped: number
+  failed: number
+  message: string
+  lastSyncAt: string
+  details: {
+    symbol: string
+    orderId: string
+    action: 'CREATED' | 'UPDATED' | 'SKIPPED' | 'FAILED'
+    reason?: string
+  }[]
+}
+
+export interface SyncStatus {
+  success: boolean
+  lastSyncAt: string | null
+  syncedCount: number
+}
+
+export const syncJournalFromBroker = async (): Promise<SyncResult> => {
+  const response = await api.post('/api/journal/sync')
+  return response.data
+}
+
+export const getJournalSyncStatus = async (): Promise<SyncStatus> => {
+  const response = await api.get('/api/journal/sync-status')
+  return response.data
+}
+
+// P&L Analytics Functions
+export interface MonthlyPnL {
+  year: number
+  month: number
+  monthName: string
+  realisedPnL: number
+  realisedPnLPercent: number
+  unrealisedPnL: number
+  totalPnL: number
+  tradesCount: number
+  winCount: number
+  winRate: number
+}
+
+export interface YearlyPnL {
+  year: number
+  realisedPnL: number
+  realisedPnLPercent: number
+  unrealisedPnL: number
+  totalPnL: number
+  tradesCount: number
+  winCount: number
+  winRate: number
+}
+
+export interface SectorPnL {
+  sector: string
+  realisedPnL: number
+  unrealisedPnL: number
+  totalPnL: number
+  tradesCount: number
+  winCount: number
+  winRate: number
+}
+
+export interface PnLMetrics {
+  totalRealisedPnL: number
+  totalUnrealisedPnL: number
+  totalPnL: number
+  totalTrades: number
+  winTrades: number
+  lossTrades: number
+  winRate: number
+  averagePnLPerTrade: number
+  averageWin: number
+  averageLoss: number
+  profitFactor: number
+  bestTrade: number
+  worstTrade: number
+}
+
+export interface TradeDetail {
+  symbol: string
+  name: string
+  quantity: number
+  averagePrice: number
+  exitPrice: number
+  realisedPnL: number
+  realisedPnLPercent: number
+  reason: string
+  source: string
+  soldAt: string
+}
+
+export const getYearlyPnL = async (): Promise<{ success: boolean; data: YearlyPnL[] }> => {
+  const response = await api.get('/api/analytics/pnl/yearly')
+  return response.data
+}
+
+export const getMonthlyPnL = async (year: number): Promise<{ success: boolean; year: number; data: MonthlyPnL[] }> => {
+  const response = await api.get('/api/analytics/pnl/monthly', { params: { year } })
+  return response.data
+}
+
+export const getPnLMetrics = async (
+  year?: number,
+  month?: number
+): Promise<{ success: boolean; data: PnLMetrics }> => {
+  const response = await api.get('/api/analytics/pnl/metrics', { params: { year, month } })
+  return response.data
+}
+
+export const getSectorPnL = async (
+  year?: number,
+  month?: number
+): Promise<{ success: boolean; data: SectorPnL[] }> => {
+  const response = await api.get('/api/analytics/pnl/sector', { params: { year, month } })
+  return response.data
+}
+
+export const getTradeDetails = async (
+  year?: number,
+  month?: number
+): Promise<{ success: boolean; data: TradeDetail[] }> => {
+  const response = await api.get('/api/analytics/pnl/trades', { params: { year, month } })
+  return response.data
+}
+
+export const exportPnLReport = async (year?: number, month?: number): Promise<Blob> => {
+  const response = await api.get('/api/analytics/pnl/export', {
+    params: { year, month },
+    responseType: 'blob',
+  })
+  return response.data
+}
+
+// Auto-Sell Rules Functions
+export interface PositionAutoSellRule {
+  id: string
+  userId: string
+  symbol: string
+  name: string
+  quantity: number
+  currentPrice: number
+  stopLoss: number
+  target: number
+  enabled: boolean
+  triggered: boolean
+  triggerReason: string | null
+  orderId: string | null
+  executedPrice: number | null
+  executedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export const createAutoSellRule = async (
+  symbol: string,
+  name: string,
+  quantity: number,
+  currentPrice: number,
+  stopLoss: number,
+  target: number
+): Promise<{ success: boolean; data: PositionAutoSellRule; message: string }> => {
+  const response = await api.post('/api/auto-sell/rules', {
+    symbol,
+    name,
+    quantity,
+    currentPrice,
+    stopLoss,
+    target,
+  })
+  return response.data
+}
+
+export const getAutoSellRules = async (
+  onlyActive?: boolean
+): Promise<{ success: boolean; data: PositionAutoSellRule[]; count: number }> => {
+  const response = await api.get('/api/auto-sell/rules', {
+    params: { active: onlyActive ? 'true' : undefined },
+  })
+  return response.data
+}
+
+export const updateAutoSellRule = async (
+  ruleId: string,
+  updates: {
+    stopLoss?: number
+    target?: number
+    enabled?: boolean
+    quantity?: number
+  }
+): Promise<{ success: boolean; data: PositionAutoSellRule; message: string }> => {
+  const response = await api.put(`/api/auto-sell/rules/${ruleId}`, updates)
+  return response.data
+}
+
+export const deleteAutoSellRule = async (
+  ruleId: string
+): Promise<{ success: boolean; message: string }> => {
+  const response = await api.delete(`/api/auto-sell/rules/${ruleId}`)
+  return response.data
+}

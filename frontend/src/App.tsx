@@ -5,6 +5,8 @@ import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import ChartPage from './pages/ChartPage';
 import JournalPage from './pages/JournalPage';
+import PnLAnalyticsPage from './pages/PnLAnalyticsPage';
+import AutoSellPage from './pages/AutoSellPage';
 import WatchlistPage from './pages/WatchlistPage';
 import StockDetailPage from './pages/StockDetailPage';
 import BigMoneyPage from './pages/BigMoneyPage';
@@ -104,6 +106,8 @@ const App = () => {
             <Route path="/" element={<Navigate to="/portfolio" replace />} />
             <Route path="/chart" element={<ChartPage />} />
             <Route path="/journal" element={<JournalPage />} />
+            <Route path="/analytics" element={<PnLAnalyticsPage />} />
+            <Route path="/auto-sell" element={<AutoSellPage />} />
             <Route path="/watchlist" element={<WatchlistPage />} />
             <Route path="/stock/:symbol" element={<StockDetailPage />} />
             <Route path="/portfolio" element={<PortfolioPage />} />

@@ -1,0 +1,10 @@
+import './user.model.js';
+import './journal-entry.model.js';
+import './portfolio.model.js';
+import './portfolio-snapshot.model.js';
+import './position-auto-sell-rule.model.js';
+import './auto-sell-run.model.js';
+import './trade.model.js';
+import './trade-learning.model.js';
+import './hot-stock.model.js';
+import './market-news.model.js';

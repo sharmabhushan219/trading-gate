@@ -1,5 +1,6 @@
 import mysql from 'mysql2/promise';
 import { Sequelize } from 'sequelize';
+import { runSchemaMigrations } from './migrations.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 const databaseName = process.env.DB_NAME ?? 'trade_gate';
@@ -64,7 +65,8 @@ async function ensureDatabaseExists() {
 export async function connectDatabase() {
   await ensureDatabaseExists();
   await sequelize.authenticate();
-  
+  await import('../models/index.js');
+
   try {
     // Use alter: false for production to avoid UNIQUE constraint issues
     // This prevents automatic schema modifications that can fail with UNIQUE constraints
@@ -77,6 +79,8 @@ export async function connectDatabase() {
       throw error;
     }
   }
+
+  await runSchemaMigrations();
 }
 
 export default sequelize;

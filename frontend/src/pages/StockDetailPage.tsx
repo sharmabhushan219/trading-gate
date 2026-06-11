@@ -80,9 +80,23 @@ interface StockDetail {
   fundamental: FundamentalInfo
 }
 
+interface HoldingContext {
+  symbol: string
+  name: string
+  quantity: number
+  avgPrice: number
+  currentPrice: number
+  investment: number
+  currentValue: number
+  pnl: number
+  pnlPercent: number
+  exchange: string
+}
+
 interface StockDetailResponse {
   success: boolean
   stock: StockDetail
+  holding?: HoldingContext | null
   message?: string
 }
 
@@ -130,6 +144,7 @@ const StockDetailPage = () => {
   })
 
   const stock = stockQuery.data?.stock
+  const holding = stockQuery.data?.holding
 
   // AI Insights Queries
   const pricePredictionQuery = useQuery({
@@ -278,6 +293,27 @@ const StockDetailPage = () => {
                 </Typography>
               </Box>
             </Box>
+            {holding ? (
+              <Box
+                sx={{
+                  mb: 2,
+                  p: 1.5,
+                  borderRadius: 3,
+                  border: '1px solid rgba(34,197,94,0.2)',
+                  background: 'rgba(34,197,94,0.08)',
+                  display: 'flex',
+                  gap: 2,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <Typography variant="body2" color="text.secondary">
+                  Your holding: <strong>{holding.quantity}</strong> @ avg ₹{safeToFixed(holding.avgPrice)}
+                </Typography>
+                <Typography variant="body2" color={labelTone(holding.pnl)}>
+                  P&L: {holding.pnl >= 0 ? '+' : ''}₹{safeToFixed(holding.pnl)} ({safeToFixed(holding.pnlPercent)}%)
+                </Typography>
+              </Box>
+            ) : null}
             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
               <Chip label={stock.index} sx={{ bgcolor: 'rgba(125,211,252,0.14)', color: '#bae6fd' }} />
               <Chip label={stock.marketCap.replace('_', ' ')} sx={{ bgcolor: 'rgba(148,163,184,0.16)', color: '#cbd5e1' }} />

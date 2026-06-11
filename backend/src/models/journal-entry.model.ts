@@ -38,6 +38,9 @@ export class JournalEntryModel extends Model<
   declare notes: CreationOptional<string | null>;
   declare yesterdayLow: CreationOptional<number | null>;
   declare closePrice: CreationOptional<number | null>;
+  declare brokerOrderId: CreationOptional<string | null>;
+  declare syncedFromBroker: CreationOptional<boolean>;
+  declare syncedAt: CreationOptional<Date | null>;
   declare soldAt: Date;
   declare createdAt: CreationOptional<Date>;
   declare updatedAt: CreationOptional<Date>;
@@ -127,6 +130,19 @@ JournalEntryModel.init(
     },
     closePrice: {
       type: DataTypes.DOUBLE,
+      allowNull: true,
+    },
+    brokerOrderId: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+    syncedFromBroker: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
+    syncedAt: {
+      type: DataTypes.DATE,
       allowNull: true,
     },
     soldAt: {

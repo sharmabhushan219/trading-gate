@@ -186,6 +186,34 @@ async getQuoteForSymbol(userId: string, token: string, exchange: string = 'NFO',
     return response.data.data.fetched[0].ltp;
   }
 
+  async getOrderBook(userId: string, apiKey?: string): Promise<any[]> {
+    await this.waitForRateLimit();
+    const response = await axios.get(
+      `${BASE_URL}/rest/secure/angelbroking/order/v1/getOrderBook`,
+      { headers: getHeaders(this.getJwtToken(userId)!, this.publicIp, apiKey) }
+    );
+    
+    if (!response.data.data) {
+      return [];
+    }
+    
+    return response.data.data;
+  }
+
+  async getTradeBook(userId: string, apiKey?: string): Promise<any[]> {
+    await this.waitForRateLimit();
+    const response = await axios.get(
+      `${BASE_URL}/rest/secure/angelbroking/order/v1/getTradeBook`,
+      { headers: getHeaders(this.getJwtToken(userId)!, this.publicIp, apiKey) }
+    );
+    
+    if (!response.data || !response.data.data || !Array.isArray(response.data.data)) {
+      return [];
+    }
+    
+    return response.data.data;
+  }
+
   async getPortfolioHoldings(userId: string, apiKey?: string): Promise<any[]> {
     await this.waitForRateLimit();
     const response = await axios.get(

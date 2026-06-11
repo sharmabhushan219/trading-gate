@@ -1,11 +1,14 @@
-import { useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   Alert,
   Box,
   Button,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogContent,
+  DialogTitle,
   Divider,
   Paper,
   Typography,
@@ -14,12 +17,15 @@ import LogoutIcon from '@mui/icons-material/Logout'
 import DownloadIcon from '@mui/icons-material/Download'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import InsightsIcon from '@mui/icons-material/Insights'
+import CloudSyncIcon from '@mui/icons-material/CloudSync'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import PerformanceAreaChart from '../components/Charts/PerformanceAreaChart'
 import {
   downloadJournalExport,
   fetchJournalAnalytics,
+  syncJournalFromBroker,
+  getJournalSyncStatus,
   type JournalEntry,
 } from '../services/gateApi'
 import { safeToFixed, safeToLocaleString } from '../utils/formatters'
@@ -134,11 +140,28 @@ const EntryCard = ({ entry }: { entry: JournalEntry }) => {
 const JournalPage = () => {
   const navigate = useNavigate()
   const { logout } = useAuth()
+  const [syncDialogOpen, setSyncDialogOpen] = useState(false)
+  const [syncResult, setSyncResult] = useState<any>(null)
 
   const journalQuery = useQuery({
     queryKey: ['journal-analytics'],
     queryFn: fetchJournalAnalytics,
     refetchInterval: 60000,
+  })
+
+  const syncStatusQuery = useQuery({
+    queryKey: ['journal-sync-status'],
+    queryFn: getJournalSyncStatus,
+    refetchInterval: 120000,
+  })
+
+  const syncMutation = useMutation({
+    mutationFn: syncJournalFromBroker,
+    onSuccess: (data) => {
+      setSyncResult(data)
+      syncStatusQuery.refetch()
+      journalQuery.refetch()
+    },
   })
 
   const bestReason = useMemo(() => {
@@ -213,17 +236,56 @@ const JournalPage = () => {
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap' }}>
-          <Button variant="outlined" startIcon={<ArrowBackIcon />} onClick={() => navigate('/portfolio')} sx={{ color: '#7dd3fc', borderColor: 'rgba(125,211,252,0.4)' }}>
+          <Button
+            variant="outlined"
+            startIcon={syncMutation.isPending ? <CircularProgress size={20} /> : <CloudSyncIcon />}
+            onClick={() => syncMutation.mutate()}
+            disabled={syncMutation.isPending}
+            sx={{ color: '#60a5fa', borderColor: 'rgba(96,165,250,0.4)' }}
+            title="Sync trades from AngelOne broker account"
+          >
+            {syncMutation.isPending ? 'Syncing...' : 'Sync from AngelOne'}
+          </Button>
+          <Button
+            variant="outlined"
+            startIcon={<ArrowBackIcon />}
+            onClick={() => navigate('/portfolio')}
+            sx={{ color: '#7dd3fc', borderColor: 'rgba(125,211,252,0.4)' }}
+          >
             Back to Holdings
           </Button>
-          <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => void handleExport()} sx={{ color: '#fde68a', borderColor: 'rgba(252,211,77,0.4)' }}>
+          <Button
+            variant="outlined"
+            startIcon={<DownloadIcon />}
+            onClick={() => void handleExport()}
+            sx={{ color: '#fde68a', borderColor: 'rgba(252,211,77,0.4)' }}
+          >
             Download CSV
           </Button>
-          <Button variant="outlined" startIcon={<LogoutIcon />} onClick={logout} sx={{ color: '#fda4af', borderColor: 'rgba(251,113,133,0.36)' }}>
+          <Button
+            variant="outlined"
+            startIcon={<InsightsIcon />}
+            onClick={() => navigate('/analytics')}
+            sx={{ color: '#a78bfa', borderColor: 'rgba(167,139,250,0.4)' }}
+          >
+            P&L Analytics
+          </Button>
+          <Button
+            variant="outlined"
+            startIcon={<LogoutIcon />}
+            onClick={logout}
+            sx={{ color: '#fda4af', borderColor: 'rgba(251,113,133,0.36)' }}
+          >
             Logout
           </Button>
         </Box>
       </Box>
+
+      {syncStatusQuery.data?.lastSyncAt && (
+        <Alert severity="info" sx={{ mb: 3 }}>
+          Last synced: {new Date(syncStatusQuery.data.lastSyncAt).toLocaleString('en-IN')} ({syncStatusQuery.data.syncedCount} entries)
+        </Alert>
+      )}
 
       <Paper sx={{ ...panelSx, mb: 3, position: 'relative', overflow: 'hidden' }}>
         <Box
@@ -408,6 +470,60 @@ const JournalPage = () => {
           </Box>
         </Paper>
       </Box>
+
+      <Dialog open={syncDialogOpen || Boolean(syncResult)} onClose={() => { setSyncDialogOpen(false); setSyncResult(null) }}>
+        <DialogTitle sx={{ fontWeight: 800 }}>
+          {syncMutation.isPending ? 'Syncing Journal...' : 'Sync Results'}
+        </DialogTitle>
+        <DialogContent sx={{ minWidth: 400, pt: 2 }}>
+          {syncMutation.isPending ? (
+            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, py: 2 }}>
+              <CircularProgress />
+              <Typography color="text.secondary">Fetching trades from AngelOne broker...</Typography>
+            </Box>
+          ) : syncResult ? (
+            <Box>
+              <Alert severity={syncResult.success ? 'success' : 'error'} sx={{ mb: 2 }}>
+                {syncResult.message}
+              </Alert>
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 2, mb: 2 }}>
+                <Box sx={{ p: 1.5, bgcolor: 'rgba(52,211,153,0.1)', borderRadius: 2 }}>
+                  <Typography variant="caption" color="text.secondary">Created</Typography>
+                  <Typography variant="h6" fontWeight={800} sx={{ color: '#34d399' }}>{syncResult.created}</Typography>
+                </Box>
+                <Box sx={{ p: 1.5, bgcolor: 'rgba(96,165,250,0.1)', borderRadius: 2 }}>
+                  <Typography variant="caption" color="text.secondary">Updated</Typography>
+                  <Typography variant="h6" fontWeight={800} sx={{ color: '#60a5fa' }}>{syncResult.updated}</Typography>
+                </Box>
+                <Box sx={{ p: 1.5, bgcolor: 'rgba(168,85,247,0.1)', borderRadius: 2 }}>
+                  <Typography variant="caption" color="text.secondary">Skipped</Typography>
+                  <Typography variant="h6" fontWeight={800} sx={{ color: '#a855f7' }}>{syncResult.skipped}</Typography>
+                </Box>
+                <Box sx={{ p: 1.5, bgcolor: 'rgba(248,113,113,0.1)', borderRadius: 2 }}>
+                  <Typography variant="caption" color="text.secondary">Failed</Typography>
+                  <Typography variant="h6" fontWeight={800} sx={{ color: '#f87171' }}>{syncResult.failed}</Typography>
+                </Box>
+              </Box>
+              {syncResult.details && syncResult.details.length > 0 && (
+                <Box sx={{ mt: 2 }}>
+                  <Typography variant="subtitle2" fontWeight={800} sx={{ mb: 1 }}>Details</Typography>
+                  <Box sx={{ maxHeight: 250, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 1 }}>
+                    {syncResult.details.map((detail: any, idx: number) => (
+                      <Box key={idx} sx={{ p: 1, bgcolor: 'rgba(15,23,42,0.5)', borderRadius: 1, fontSize: '0.85rem' }}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
+                          <Typography variant="caption" fontWeight={700}>{detail.symbol}</Typography>
+                          <Chip size="small" label={detail.action} variant="outlined" sx={{ height: 20 }} />
+                        </Box>
+                        {detail.reason && <Typography variant="caption" color="text.secondary">{detail.reason}</Typography>}
+                      </Box>
+                    ))}
+                  </Box>
+                </Box>
+              )}
+            </Box>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </Box>
   )
 }

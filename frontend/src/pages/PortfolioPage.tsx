@@ -547,6 +547,9 @@ const PortfolioPage = () => {
           <Button variant="outlined" onClick={() => navigate('/journal')} sx={{ color: '#c4b5fd', borderColor: 'rgba(196,181,253,0.4)' }}>
             Journal Lab
           </Button>
+          <Button variant="outlined" onClick={() => navigate('/analytics')} sx={{ color: '#93c5fd', borderColor: 'rgba(147,197,253,0.42)' }}>
+            P&L Analytics
+          </Button>
           <Button variant="outlined" onClick={() => navigate('/global-pulse')} sx={{ color: '#7dd3fc', borderColor: 'rgba(125,211,252,0.4)' }}>
             Global Pulse
           </Button>
@@ -564,6 +567,9 @@ const PortfolioPage = () => {
           </Button>
           <Button variant="outlined" onClick={() => navigate('/hotstocks')} sx={{ color: '#fcd34d', borderColor: 'rgba(252,211,77,0.42)' }}>
             Alertlist
+          </Button>
+          <Button variant="outlined" startIcon={<ShieldIcon />} onClick={() => navigate('/auto-sell')} sx={{ color: '#fbbf24', borderColor: 'rgba(251,191,36,0.4)' }}>
+            Auto-Sell
           </Button>
           <Button variant="outlined" startIcon={<RefreshIcon />} onClick={handleRefresh} sx={{ color: '#5eead4', borderColor: 'rgba(94,234,212,0.4)' }}>
             Refresh
